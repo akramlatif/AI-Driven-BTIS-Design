@@ -2,7 +2,7 @@
 
 AI-Driven BTIS Design is an intelligent system that uses Artificial Intelligence techniques to assist in the design and development of a BTIS (Behavior-Threat Intelligence System). The goal of this project is to automate security monitoring, analyze behavioral patterns, and detect potential threats in a digital environment using machine learning and intelligent data processing.
 
-The system integrates modern AI techniques with cybersecurity concepts to improve threat detection, decision making, and system monitoring.
+The system integrates modern AI techniques with cybersecurity concepts to improve threat detection, decision-making, and system monitoring.
 
 ---
 
@@ -12,7 +12,7 @@ Cyber threats are increasing rapidly in modern network environments. Traditional
 
 AI-Driven BTIS Design focuses on building a smart security framework that can analyze network activities, identify suspicious behavior, and provide automated insights for administrators.
 
-Artificial Intelligence and machine learning techniques are widely used in modern software engineering to automate complex tasks, improve prediction accuracy, and support intelligent decision making in software systems. ([ICCK][1])
+Artificial Intelligence and machine learning techniques are widely used in modern software engineering to automate complex tasks, improve prediction accuracy, and support intelligent decision-making in software systems. ([ICCK][1])
 
 This project demonstrates how AI techniques can be applied to enhance cybersecurity monitoring and threat detection systems.
 

@@ -1,29 +1,18 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
+import { AuthContext } from '@/hooks/use-auth';
 import type { ReactNode } from 'react';
-import { authAPI, getToken, setToken, removeToken } from '@/lib/api';
-
-interface User {
-  id: number;
-  username: string;
-  email: string;
-  role: string;
-}
-
-interface AuthContextType {
-  user: User | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-  login: (username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-  error: string | null;
-}
-
-const AuthContext = createContext<AuthContextType | null>(null);
+import { type Account, authAPI, getToken, setToken, removeToken } from '@/lib/api';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<Account | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const expire = () => setUser(null);
+    window.addEventListener('btis-expired', expire);
+    return () => window.removeEventListener('btis-expired', expire);
+  }, []);
 
   // Check for existing token on mount
   useEffect(() => {
@@ -51,8 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = await authAPI.login(username, password);
       setToken(data.access_token);
       setUser(data.user);
-    } catch (err: any) {
-      setError(err.message || 'Login failed');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
       throw err;
     } finally {
       setIsLoading(false);
@@ -82,12 +71,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
 }

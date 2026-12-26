@@ -6,10 +6,11 @@ Enterprise SOC Architecture for Insider Threat Detection
 
 import os
 import logging
+import secrets
 from datetime import datetime, timedelta
 from flask import Flask, request, jsonify
 from flask_sqlalchemy import SQLAlchemy
-from flask_jwt_extended import JWTManager, jwt_required, get_jwt_identity
+from flask_jwt_extended import JWTManager, decode_token, get_jwt, verify_jwt_in_request
 from flask_cors import CORS
 from flask_socketio import SocketIO, emit
 from flask_mail import Mail
@@ -23,22 +24,30 @@ load_dotenv()
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler('logs/btis.log'),
-        logging.StreamHandler()
-    ]
+    handlers=[logging.StreamHandler()]
 )
 logger = logging.getLogger(__name__)
 
 # Initialize Flask app
 app = Flask(__name__)
 
-# Configuration
-app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'btis-secret-key-2024')
-app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///btis.db')
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY', 'btis-jwt-secret')
-app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=8)
+demo = os.getenv('BTIS_DEMO') == '1'
+production = os.getenv('BTIS_ENV') == 'production'
+if production and demo:
+    raise RuntimeError('Disable demo mode in production')
+for key in ('SECRET_KEY', 'JWT_SECRET_KEY'):
+    value = os.getenv(key)
+    if production and (not value or len(value) < 32):
+        raise RuntimeError(f'Set a private {key} of at least 32 characters')
+    app.config[key] = value or secrets.token_urlsafe(48)
+
+app.config.update(
+    DEMO_MODE=demo,
+    SQLALCHEMY_DATABASE_URI='sqlite:///btis-demo.db' if demo else os.getenv('DATABASE_URL', 'sqlite:///btis.db'),
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    JWT_ACCESS_TOKEN_EXPIRES=timedelta(hours=8),
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+)
 
 # Mail configuration
 app.config['MAIL_SERVER'] = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
@@ -50,15 +59,13 @@ app.config['MAIL_PASSWORD'] = os.getenv('MAIL_PASSWORD', '').replace(' ', '')
 # Initialize extensions
 db = SQLAlchemy(app)
 jwt = JWTManager(app)
-CORS(app, resources={r"/api/*": {"origins": "*"}})
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+origins = os.getenv('BTIS_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173').split(',')
+CORS(app, resources={r"/api/*": {"origins": origins}})
+socketio = SocketIO(app, cors_allowed_origins=origins, async_mode='threading')
 mail = Mail(app)
 
-# Create logs directory
-os.makedirs('logs', exist_ok=True)
-
 # Import models and modules
-from models.user import User, UserProfile
+from models.user import User, UserSession
 from models.behavior import BehaviorLog, BehaviorPattern
 from models.alert import Alert, Incident
 from models.risk import RiskScore, RiskFactor
@@ -69,7 +76,7 @@ from modules.alert_manager import AlertManager
 from modules.threat_intel import ThreatIntelligence
 
 # Initialize core modules
-ml_engine = MLEngine()
+ml_engine = MLEngine('models/saved/demo' if demo else os.getenv('BTIS_MODEL_DIR', 'models/saved/live'))
 behavior_profiler = BehaviorProfiler()
 risk_engine = RiskEngine()
 alert_manager = AlertManager(mail, socketio)
@@ -117,82 +124,74 @@ app.register_blueprint(ml_bp, url_prefix='/api/ml')
 from routes.simulation import simulation_bp
 app.register_blueprint(simulation_bp, url_prefix='/api/simulation')
 
-# WebSocket events
+def valid_session(claims):
+    subject = claims.get('sub')
+    if not isinstance(subject, str) or not subject.isdecimal() or not claims.get('session_token'):
+        return False
+    return db.session.query(UserSession.id).join(User, User.id == UserSession.user_id).filter(
+        User.id == int(subject), User.is_active.is_(True), User.role == claims.get('role'),
+        UserSession.is_active.is_(True), UserSession.session_token == claims['session_token']
+    ).first() is not None
+
+
+@jwt.token_in_blocklist_loader
+def revoked(_header, claims):
+    return not valid_session(claims)
+
+
+# Existing routes verify JWTs. Restrict writes centrally so new mutations default to admin.
+COMMON = {'auth.logout', 'auth.change_password', 'behavior.log_behavior',
+          'ml.detect_anomaly', 'ml.detect_anomaly_batch', 'ml.explain_prediction'}
+ANALYST = {'alerts.acknowledge_alert', 'alerts.resolve_alert', 'alerts.escalate_alert',
+           'alerts.create_incident', 'alerts.update_incident', 'users.flag_user'}
+SIMULATIONS = {'simulation.simulate_insider_threat', 'behavior.simulate_behavior'}
+
+
+@app.before_request
+def authorize_write():
+    if (request.method in {'GET', 'HEAD', 'OPTIONS'} or not request.blueprint
+            or request.endpoint == 'auth.login'):
+        return
+    if request.endpoint in SIMULATIONS and not app.config['DEMO_MODE']:
+        return jsonify(error='Demo mode is disabled'), 404
+    verify_jwt_in_request()
+    role = get_jwt()['role']
+    if role == 'admin' or request.endpoint in COMMON:
+        return
+    if role == 'analyst' and request.endpoint in ANALYST:
+        return
+    return jsonify(error='Insufficient permissions'), 403
+
+
 @socketio.on('connect')
-def handle_connect():
-    """Handle client connection"""
-    logger.info(f"Client connected: {request.sid}")
-    emit('connected', {'status': 'connected', 'timestamp': datetime.utcnow().isoformat()})
+def handle_connect(auth=None):
+    try:
+        claims = decode_token((auth or {}).get('token', ''))
+        return claims.get('type') == 'access' and valid_session(claims)
+    except Exception:
+        return False
 
-@socketio.on('disconnect')
-def handle_disconnect():
-    """Handle client disconnection"""
-    logger.info(f"Client disconnected: {request.sid}")
 
-@socketio.on('subscribe_alerts')
-def handle_subscribe_alerts():
-    """Subscribe to real-time alerts"""
-    logger.info(f"Client {request.sid} subscribed to alerts")
-    emit('subscription_confirmed', {'channel': 'alerts'})
-
-# Error handlers
-@app.errorhandler(404)
-def not_found(error):
-    return jsonify({'error': 'Resource not found'}), 404
-
-@app.errorhandler(500)
 @app.errorhandler(500)
 def internal_error(error):
     db.session.rollback()
-    logger.error(f"Server Error: {error}")
-    return jsonify({'error': f'Internal server error: {error}'}), 500
+    return jsonify(error='Internal server error'), 500
 
-# Health check endpoint
-@app.route('/api/health', methods=['GET'])
+
+@app.get('/api/health')
 def health_check():
-    """System health check endpoint"""
-    return jsonify({
-        'status': 'healthy',
-        'timestamp': datetime.utcnow().isoformat(),
-        'version': '1.0.0',
-        'components': {
-            'database': 'connected',
-            'ml_engine': 'ready',
-            'risk_engine': 'active',
-            'alert_system': 'operational'
-        }
-    })
+    try:
+        db.session.execute(db.text('SELECT 1'))
+    except Exception:
+        db.session.rollback()
+        return jsonify(status='unavailable'), 503
+    trained = ml_engine.get_model_stats().get('trained', False)
+    return jsonify(status='healthy' if trained else 'untrained', trained=trained)
 
-# Initialize database and create demo data
-@app.before_request
+
 def initialize_system():
-    """Initialize system on first request"""
-    if not hasattr(app, '_initialized'):
-        with app.app_context():
-            db.create_all()
-            
-            # Create admin user if not exists
-            from utils.helpers import create_admin_user
-            create_admin_user()
-            
-            # Initialize ML models
-            ml_engine.initialize_models()
-            
-            # Start scheduler
-            scheduler.start()
-            
-            logger.info("BTIS System Initialized Successfully")
-            app._initialized = True
-
-if __name__ == '__main__':
-    # Create database tables
+    from utils.helpers import create_admin_user
     with app.app_context():
         db.create_all()
-    
-    # Run the application
-    socketio.run(
-        app,
-        host='0.0.0.0',
-        port=int(os.getenv('PORT', 5000)),
-        debug=os.getenv('DEBUG', 'False').lower() == 'true'
-    )
+        ml_engine.initialize_models()
+        create_admin_user()

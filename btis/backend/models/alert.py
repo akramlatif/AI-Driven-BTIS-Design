@@ -100,10 +100,10 @@ class Alert(db.Model):
     def generate_alert_id():
         """Generate unique alert ID"""
         from datetime import date
-        import random
+        import secrets
         
         date_str = date.today().strftime('%Y%m%d')
-        random_num = random.randint(1000, 9999)
+        random_num = secrets.token_hex(6)
         return f"ALT-{date_str}-{random_num}"
     
     @staticmethod
@@ -220,10 +220,10 @@ class Incident(db.Model):
     def generate_incident_id():
         """Generate unique incident ID"""
         from datetime import date
-        import random
+        import secrets
         
         date_str = date.today().strftime('%Y%m%d')
-        random_num = random.randint(1000, 9999)
+        random_num = secrets.token_hex(6)
         return f"INC-{date_str}-{random_num}"
     
     def __repr__(self):

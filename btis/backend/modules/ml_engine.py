@@ -1,416 +1,169 @@
-"""
-ML Engine Module for BTIS
-Implements anomaly detection using Isolation Forest and other ML techniques
-"""
-
-import os
-import pickle
+"""Fit and serve Isolation Forest models using the same event schema."""
+from collections import defaultdict
+from datetime import datetime, timezone
 import logging
+from pathlib import Path
+from threading import Lock
+from uuid import uuid4
+
+import joblib
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
 from sklearn.ensemble import IsolationForest
+from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from sklearn.preprocessing import StandardScaler
-from sklearn.decomposition import PCA
-from sklearn.metrics import silhouette_score
-import joblib
 
 logger = logging.getLogger(__name__)
 
+
+def event_features(event):
+    hour = event.timestamp.hour
+    action = event.action_type
+    return {
+        'login_hour': hour,
+        'session_duration': event.session_duration_minutes or 0,
+        'file_access_count': int(action in ('file_access', 'file_download')),
+        'command_count': int(action == 'command'),
+        'failed_login_count': int(action == 'failed_login'),
+        'sensitive_access_count': int(event.sensitivity_level in ('high', 'critical')),
+        'data_export_count': int(action == 'data_export'),
+        'privilege_escalation_count': int(action == 'privilege_escalation'),
+        'after_hours_activity': int(hour < 7 or hour > 20),
+        'weekend_activity': int(event.timestamp.weekday() >= 5),
+    }
+
+
 class MLEngine:
-    """
-    Machine Learning Engine for Behavioral Threat Detection
-    Uses Isolation Forest for unsupervised anomaly detection
-    """
-    
+    feature_columns = [
+        'login_hour', 'session_duration', 'file_access_count', 'command_count',
+        'failed_login_count', 'sensitive_access_count', 'data_export_count',
+        'privilege_escalation_count', 'after_hours_activity', 'weekend_activity'
+    ]
+
     def __init__(self, model_dir='models/saved'):
-        self.model_dir = model_dir
-        self.models = {}  # User-specific models
-        self.scalers = {}  # User-specific scalers
-        self.global_model = None
-        self.global_scaler = None
-        
-        # Model parameters
-        self.contamination = 0.1  # Expected anomaly ratio
-        self.n_estimators = 100
-        self.max_samples = 'auto'
-        self.random_state = 42
-        
-        # Feature configuration
-        self.feature_columns = [
-            'login_hour', 'session_duration', 'file_access_count',
-            'command_count', 'failed_login_count', 'sensitive_access_count',
-            'data_export_count', 'privilege_escalation_count',
-            'after_hours_activity', 'weekend_activity'
-        ]
-        
-        # Create model directory
-        os.makedirs(model_dir, exist_ok=True)
-        
-        logger.info("ML Engine initialized")
-    
+        self.directory = Path(model_dir)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.bundles = {}
+        self.lock = Lock()
+
     def initialize_models(self):
-        """Initialize or load existing models"""
-        try:
-            # Try to load global model
-            global_model_path = os.path.join(self.model_dir, 'global_model.pkl')
-            global_scaler_path = os.path.join(self.model_dir, 'global_scaler.pkl')
-            
-            if os.path.exists(global_model_path) and os.path.exists(global_scaler_path):
-                self.global_model = joblib.load(global_model_path)
-                self.global_scaler = joblib.load(global_scaler_path)
-                logger.info("Loaded existing global model")
-            else:
-                # Initialize new global model
-                self.global_model = IsolationForest(
-                    n_estimators=self.n_estimators,
-                    contamination=self.contamination,
-                    max_samples=self.max_samples,
-                    random_state=self.random_state,
-                    n_jobs=-1
-                )
-                self.global_scaler = StandardScaler()
-                logger.info("Initialized new global model")
-            
-            # Load user-specific models
-            self._load_user_models()
-            
-        except Exception as e:
-            logger.error(f"Error initializing models: {str(e)}")
-            # Initialize with default models
-            self.global_model = IsolationForest(
-                n_estimators=self.n_estimators,
-                contamination=self.contamination,
-                random_state=self.random_state
-            )
-            self.global_scaler = StandardScaler()
-    
-    def _load_user_models(self):
-        """Load user-specific models from disk"""
-        try:
-            user_models_dir = os.path.join(self.model_dir, 'users')
-            if os.path.exists(user_models_dir):
-                for filename in os.listdir(user_models_dir):
-                    if filename.endswith('_model.pkl'):
-                        user_id = int(filename.replace('_model.pkl', ''))
-                        model_path = os.path.join(user_models_dir, filename)
-                        scaler_path = os.path.join(user_models_dir, f'{user_id}_scaler.pkl')
-                        
-                        if os.path.exists(scaler_path):
-                            self.models[user_id] = joblib.load(model_path)
-                            self.scalers[user_id] = joblib.load(scaler_path)
-                            logger.info(f"Loaded model for user {user_id}")
-        except Exception as e:
-            logger.error(f"Error loading user models: {str(e)}")
-    
-    def _save_model(self, user_id=None):
-        """Save model to disk"""
-        try:
-            if user_id:
-                # Save user-specific model
-                user_models_dir = os.path.join(self.model_dir, 'users')
-                os.makedirs(user_models_dir, exist_ok=True)
-                
-                model_path = os.path.join(user_models_dir, f'{user_id}_model.pkl')
-                scaler_path = os.path.join(user_models_dir, f'{user_id}_scaler.pkl')
-                
-                if user_id in self.models:
-                    joblib.dump(self.models[user_id], model_path)
-                    joblib.dump(self.scalers[user_id], scaler_path)
-                    logger.info(f"Saved model for user {user_id}")
-            else:
-                # Save global model
-                model_path = os.path.join(self.model_dir, 'global_model.pkl')
-                scaler_path = os.path.join(self.model_dir, 'global_scaler.pkl')
-                
-                joblib.dump(self.global_model, model_path)
-                joblib.dump(self.global_scaler, scaler_path)
-                logger.info("Saved global model")
-                
-        except Exception as e:
-            logger.error(f"Error saving model: {str(e)}")
-    
-    def extract_features(self, behavior_data):
-        """
-        Extract features from behavior data
-        
-        Args:
-            behavior_data: dict or DataFrame with behavior metrics
-        
-        Returns:
-            numpy array of features
-        """
-        if isinstance(behavior_data, dict):
-            features = []
-            for col in self.feature_columns:
-                value = behavior_data.get(col, 0)
-                # Handle None values
-                if value is None:
-                    value = 0
-                features.append(value)
-            return np.array(features).reshape(1, -1)
-        
-        elif isinstance(behavior_data, pd.DataFrame):
-            # Ensure all columns exist
-            for col in self.feature_columns:
-                if col not in behavior_data.columns:
-                    behavior_data[col] = 0
-            return behavior_data[self.feature_columns].values
-        
-        else:
-            raise ValueError("behavior_data must be dict or DataFrame")
-    
-    def train_global_model(self, behavior_data):
-        """
-        Train global anomaly detection model
-        
-        Args:
-            behavior_data: DataFrame with behavior features from multiple users
-        """
-        try:
-            if len(behavior_data) < 10:
-                logger.warning("Insufficient data for training global model")
-                return False
-            
-            # Extract features
-            X = self.extract_features(behavior_data)
-            
-            # Scale features
-            self.global_scaler.fit(X)
-            X_scaled = self.global_scaler.transform(X)
-            
-            # Train model
-            self.global_model.fit(X_scaled)
-            
-            # Save model
-            self._save_model()
-            
-            logger.info(f"Trained global model on {len(X)} samples")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error training global model: {str(e)}")
-            return False
-    
-    def train_user_model(self, user_id, behavior_data):
-        """
-        Train user-specific anomaly detection model
-        
-        Args:
-            user_id: User ID
-            behavior_data: DataFrame or list of behavior features
-        """
-        try:
-            if len(behavior_data) < 5:
-                logger.warning(f"Insufficient data for training user {user_id} model")
-                return False
-            
-            # Extract features
-            X = self.extract_features(behavior_data)
-            
-            # Adjust contamination based on data size
-            contamination = min(0.1, max(0.01, 2.0 / len(X)))
-            
-            # Create and train user-specific model
-            model = IsolationForest(
-                n_estimators=self.n_estimators,
-                contamination=contamination,
-                max_samples=min(256, len(X)),
-                random_state=self.random_state,
-                n_jobs=-1
-            )
-            
-            scaler = StandardScaler()
-            X_scaled = scaler.fit_transform(X)
-            
-            model.fit(X_scaled)
-            
-            # Store model
-            self.models[user_id] = model
-            self.scalers[user_id] = scaler
-            
-            # Save model
-            self._save_model(user_id)
-            
-            logger.info(f"Trained model for user {user_id} on {len(X)} samples")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error training user model: {str(e)}")
-            return False
-    
-    def detect_anomaly(self, behavior_data, user_id=None):
-        """
-        Detect anomaly in behavior data
-        
-        Args:
-            behavior_data: dict or DataFrame with behavior features
-            user_id: Optional user ID for user-specific detection
-        
-        Returns:
-            dict with anomaly detection results
-        """
-        try:
-            # Extract features
-            X = self.extract_features(behavior_data)
-            
-            # Use user-specific model if available
-            if user_id and user_id in self.models and user_id in self.scalers:
-                model = self.models[user_id]
-                scaler = self.scalers[user_id]
-                model_type = 'user_specific'
-            else:
-                # Fall back to global model
-                model = self.global_model
-                scaler = self.global_scaler
-                model_type = 'global'
-            
-            # Scale features
-            X_scaled = scaler.transform(X)
-            
-            # Predict anomaly
-            prediction = model.predict(X_scaled)[0]
-            anomaly_score = model.decision_function(X_scaled)[0]
-            
-            # Convert to 0-100 scale (higher = more anomalous)
-            # Isolation Forest: negative values = anomaly, positive = normal
-            normalized_score = max(0, min(100, (0.5 - anomaly_score) * 100))
-            
-            # Determine if anomalous
-            is_anomalous = prediction == -1
-            
-            # Get feature contributions
-            feature_contributions = self._get_feature_contributions(X_scaled, model)
-            
-            return {
-                'is_anomalous': is_anomalous,
-                'anomaly_score': round(normalized_score, 2),
-                'raw_score': round(anomaly_score, 4),
-                'model_type': model_type,
-                'feature_contributions': feature_contributions
-            }
-            
-        except Exception as e:
-            logger.error(f"Error detecting anomaly: {str(e)}")
-            return {
-                'is_anomalous': False,
-                'anomaly_score': 0.0,
-                'raw_score': 0.0,
-                'model_type': 'error',
-                'feature_contributions': {},
-                'error': str(e)
-            }
-    
-    def _get_feature_contributions(self, X_scaled, model):
-        """
-        Calculate feature contributions to anomaly score
-        
-        Uses path length in isolation trees to determine feature importance
-        """
-        try:
-            contributions = {}
-            
-            # Get average path length for each feature
-            for i, feature in enumerate(self.feature_columns):
-                if i < X_scaled.shape[1]:
-                    contributions[feature] = round(abs(float(X_scaled[0][i])), 2)
-            
-            return contributions
-            
-        except Exception as e:
-            logger.error(f"Error calculating feature contributions: {str(e)}")
-            return {}
-    
-    def batch_detect(self, behavior_data_list, user_id=None):
-        """
-        Batch anomaly detection for multiple behavior records
-        
-        Args:
-            behavior_data_list: List of behavior data dicts
-            user_id: Optional user ID
-        
-        Returns:
-            List of anomaly detection results
-        """
-        results = []
-        for data in behavior_data_list:
-            result = self.detect_anomaly(data, user_id)
-            results.append(result)
-        return results
-    
-    def get_model_stats(self, user_id=None):
-        """Get model statistics"""
-        if user_id:
-            model = self.models.get(user_id)
-            scaler = self.scalers.get(user_id)
-            model_type = 'user_specific'
-        else:
-            model = self.global_model
-            scaler = self.global_scaler
-            model_type = 'global'
-        
-        if model is None:
-            return {'error': 'Model not found'}
-        
-        return {
-            'model_type': model_type,
-            'n_estimators': model.n_estimators,
-            'contamination': model.contamination,
-            'max_samples': model.max_samples,
-            'n_features': len(self.feature_columns),
-            'feature_columns': self.feature_columns,
-            'trained': hasattr(model, 'offset_')
-        }
-    
-    def retrain_all_models(self):
-        """Retrain all models with latest data"""
-        from app import app
-        from models.behavior import BehaviorPattern
-        
-        with app.app_context():
+        for path in self.directory.glob('*.joblib'):
             try:
-                # Get all behavior patterns
-                patterns = BehaviorPattern.query.all()
-                
-                if len(patterns) < 10:
-                    logger.warning("Insufficient data for retraining")
-                    return False
-                
-                # Convert to DataFrame
-                data = []
-                for p in patterns:
-                    if p.feature_vector:
-                        data.append(p.feature_vector)
-                
-                if len(data) < 10:
-                    logger.warning("Insufficient feature vectors for retraining")
-                    return False
-                
-                df = pd.DataFrame(data, columns=self.feature_columns)
-                
-                # Train global model
-                self.train_global_model(df)
-                
-                # Train user-specific models
-                from models.user import User
-                users = User.query.all()
-                for user in users:
-                    user_patterns = [p for p in patterns if p.user_id == user.id]
-                    if len(user_patterns) >= 5:
-                        user_data = []
-                        for p in user_patterns:
-                            if p.feature_vector:
-                                user_data.append(p.feature_vector)
-                        if user_data:
-                            user_df = pd.DataFrame(user_data, columns=self.feature_columns)
-                            self.train_user_model(user.id, user_df)
-                
-                logger.info("Retrained all models successfully")
-                return True
-                
-            except Exception as e:
-                logger.error(f"Error retraining models: {str(e)}")
-                return False
+                key = None if path.stem == 'global' else int(path.stem)
+                bundle = joblib.load(path)
+                if bundle['columns'] == self.feature_columns and hasattr(bundle['model'], 'offset_'):
+                    self.bundles[key] = bundle
+            except Exception:
+                logger.exception('Could not load model %s', path.name)
+
+    def extract_features(self, data):
+        frame = pd.DataFrame([data] if isinstance(data, dict) else data)
+        if frame.empty or not set(frame.columns).intersection(self.feature_columns):
+            raise ValueError('Expected behavioral features')
+        values = frame.reindex(columns=self.feature_columns, fill_value=0).fillna(0).to_numpy(dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError('Features must be finite')
+        return values
+
+    def _train(self, data, key, evaluation=None):
+        if key is not None and (type(key) is not int or key <= 0):
+            raise ValueError('Invalid user ID')
+        if len(data) < (5 if key else 10):
+            return False
+        values = self.extract_features(data)
+        scaler = StandardScaler()
+        model = IsolationForest(n_estimators=100, contamination=0.1, random_state=42)
+        model.fit(scaler.fit_transform(values))
+        metrics = None
+        if evaluation:
+            features, labels = zip(*evaluation)
+            predicted = model.predict(scaler.transform(self.extract_features(list(features)))) == -1
+            precision, recall, f1, _ = precision_recall_fscore_support(
+                labels, predicted, average='binary', zero_division=0)
+            tn, fp, fn, tp = confusion_matrix(labels, predicted, labels=[False, True]).ravel()
+            metrics = dict(precision=float(precision), recall=float(recall), f1=float(f1),
+                           tn=int(tn), fp=int(fp), fn=int(fn), tp=int(tp), samples=len(labels))
+        bundle = dict(model=model, scaler=scaler, columns=self.feature_columns, samples=len(data),
+                      trained_at=datetime.now(timezone.utc).isoformat(), evaluation=metrics)
+        # Publish the fitted model and scaler together. Keep the old pair if writing fails.
+        target = self.directory / f"{key or 'global'}.joblib"
+        temp = target.with_suffix(f'.{uuid4().hex}.tmp')
+        with self.lock:
+            try:
+                joblib.dump(bundle, temp)
+                temp.replace(target)
+                self.bundles[key] = bundle
+            finally:
+                temp.unlink(missing_ok=True)
+        return True
+
+    def train_global_model(self, data):
+        return self._train(data, None)
+
+    def train_user_model(self, user_id, data):
+        return self._train(data, user_id)
+
+    def get_model_stats(self, user_id=None):
+        bundle = self.bundles.get(user_id)
+        result = dict(trained=bool(bundle), user_models=len(self.bundles) - int(None in self.bundles),
+                      feature_columns=self.feature_columns, model_type='user_specific' if user_id else 'global')
+        if bundle:
+            result.update({k: bundle[k] for k in ('trained_at', 'samples', 'evaluation')})
+            result.update(n_estimators=bundle['model'].n_estimators,
+                          contamination=bundle['model'].contamination)
+        return result
+
+    def batch_detect(self, data, user_id=None):
+        key = user_id if user_id in self.bundles else None
+        bundle = self.bundles.get(key)
+        if not bundle:
+            raise RuntimeError('Model has not been trained')
+        scaled = bundle['scaler'].transform(self.extract_features(data))
+        scores = bundle['model'].decision_function(scaled)
+        return [dict(is_anomalous=bool(score < 0),
+                     anomaly_score=round(float(np.clip((0.5 - score) * 100, 0, 100)), 2),
+                     raw_score=round(float(score), 4),
+                     model_type='user_specific' if key else 'global',
+                     feature_contributions={name: round(abs(float(value)), 2)
+                                            for name, value in zip(self.feature_columns, row)})
+                for row, score in zip(scaled, scores)]
+
+    def detect_anomaly(self, behavior_data, user_id=None):
+        return self.batch_detect([behavior_data], user_id)[0]
+
+    def score_events(self, events):
+        if not events:
+            return
+        user_id = events[0].user_id
+        results = self.batch_detect([event_features(event) for event in events], user_id)
+        for event, result in zip(events, results):
+            event.is_anomalous = result['is_anomalous']
+            event.anomaly_score = result['anomaly_score']
+            event.anomaly_features = result['feature_contributions']
+            event.processed = True
+
+    def retrain_all_models(self):
+        from models.behavior import BehaviorLog
+        from flask import current_app
+        from utils.helpers import evaluation_events
+
+        logs = BehaviorLog.query.order_by(BehaviorLog.timestamp.desc()).limit(20000).all()
+        grouped = defaultdict(list)
+        demo = current_app.config['DEMO_MODE']
+        for event in logs:
+            if demo and (event.raw_data or {}).get('source') != 'demo_baseline':
+                continue
+            if event.is_anomalous:
+                continue
+            grouped[event.user_id].append(event_features(event))
+        records = [record for group in grouped.values() for record in group]
+        evaluation = [(event_features(event), label) for event, label in evaluation_events()] if demo else None
+        if not self._train(records, None, evaluation):
+            return False
+        for key, group in grouped.items():
+            if len(group) >= 5:
+                self.train_user_model(key, group)
+        return True
 
 
 class AutoencoderAnomalyDetector:
@@ -418,48 +171,48 @@ class AutoencoderAnomalyDetector:
     Optional: Deep Learning-based anomaly detection using Autoencoder
     For advanced use cases requiring non-linear feature interactions
     """
-    
+
     def __init__(self, input_dim=10, encoding_dim=5):
         self.input_dim = input_dim
         self.encoding_dim = encoding_dim
         self.model = None
         self.scaler = StandardScaler()
         self.threshold = None
-        
+
     def build_model(self):
         """Build autoencoder model"""
         try:
             from tensorflow.keras.models import Model
             from tensorflow.keras.layers import Input, Dense
             from tensorflow.keras.optimizers import Adam
-            
+
             # Encoder
             input_layer = Input(shape=(self.input_dim,))
             encoded = Dense(self.encoding_dim * 2, activation='relu')(input_layer)
             encoded = Dense(self.encoding_dim, activation='relu')(encoded)
-            
+
             # Decoder
             decoded = Dense(self.encoding_dim * 2, activation='relu')(encoded)
             decoded = Dense(self.input_dim, activation='linear')(decoded)
-            
+
             # Autoencoder
             self.model = Model(input_layer, decoded)
             self.model.compile(optimizer=Adam(learning_rate=0.001), loss='mse')
-            
+
             return True
         except ImportError:
             logger.warning("TensorFlow not available, autoencoder disabled")
             return False
-    
+
     def train(self, X, epochs=50, batch_size=32, validation_split=0.1):
         """Train autoencoder"""
         if self.model is None:
             if not self.build_model():
                 return False
-        
+
         # Scale data
         X_scaled = self.scaler.fit_transform(X)
-        
+
         # Train
         history = self.model.fit(
             X_scaled, X_scaled,
@@ -468,26 +221,26 @@ class AutoencoderAnomalyDetector:
             validation_split=validation_split,
             verbose=0
         )
-        
+
         # Calculate threshold (95th percentile of reconstruction error)
         predictions = self.model.predict(X_scaled)
         mse = np.mean(np.power(X_scaled - predictions, 2), axis=1)
         self.threshold = np.percentile(mse, 95)
-        
+
         return True
-    
+
     def detect(self, X):
         """Detect anomalies using reconstruction error"""
         if self.model is None or self.threshold is None:
             return {'error': 'Model not trained'}
-        
+
         X_scaled = self.scaler.transform(X)
         predictions = self.model.predict(X_scaled)
         mse = np.mean(np.power(X_scaled - predictions, 2), axis=1)
-        
+
         is_anomalous = mse > self.threshold
         anomaly_score = (mse / self.threshold) * 50  # Scale to 0-100
-        
+
         return {
             'is_anomalous': bool(is_anomalous[0] if isinstance(is_anomalous, np.ndarray) else is_anomalous),
             'anomaly_score': min(100, round(float(anomaly_score[0] if isinstance(anomaly_score, np.ndarray) else anomaly_score), 2)),

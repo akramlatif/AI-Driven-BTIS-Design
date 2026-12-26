@@ -3,7 +3,7 @@ Dashboard Routes for BTIS
 Provides SOC dashboard data and real-time metrics
 """
 
-from flask import Blueprint, request, jsonify
+from flask import current_app, Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
 from sqlalchemy import func
@@ -21,36 +21,41 @@ def get_overview():
         from models.alert import Alert
         from models.risk import RiskScore
         from models.behavior import BehaviorLog
-        
+
         # Get time range (default last 24 hours)
         hours = request.args.get('hours', 24, type=int)
         since = datetime.utcnow() - timedelta(hours=hours)
-        
+
         # User statistics
         total_users = User.query.filter_by(is_active=True).count()
         flagged_users = User.query.filter_by(is_flagged=True).count()
-        active_users = UserSession.query.filter_by(is_active=True).count() if 'UserSession' in dir() else 0
-        
+        from models.user import UserSession
+        cutoff = datetime.utcnow() - current_app.config['JWT_ACCESS_TOKEN_EXPIRES']
+        active_users = db.session.query(UserSession.user_id).join(User, User.id == UserSession.user_id).filter(
+            User.is_active.is_(True), UserSession.is_active.is_(True), UserSession.started_at > cutoff
+        ).distinct().count()
+
         # Alert statistics
         alert_stats = Alert.get_stats(hours=hours)
-        
+
         # Risk statistics
         risk_stats = RiskScore.get_organization_risk()
-        
+
         # Recent activity
         recent_logs = BehaviorLog.query.filter(
             BehaviorLog.timestamp >= since
         ).order_by(BehaviorLog.timestamp.desc()).limit(10).all()
-        
+
         # Critical alerts
         critical_alerts = Alert.query.filter(
             Alert.severity.in_(['high', 'critical']),
             Alert.status.in_(['new', 'acknowledged'])
         ).order_by(Alert.detected_at.desc()).limit(5).all()
-        
+
         return jsonify({
             'success': True,
             'timestamp': datetime.utcnow().isoformat(),
+            'demo': current_app.config['DEMO_MODE'],
             'period_hours': hours,
             'users': {
                 'total': total_users,
@@ -63,7 +68,7 @@ def get_overview():
             'recent_activity': [log.to_dict() for log in recent_logs],
             'critical_alerts': [alert.to_dict() for alert in critical_alerts]
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Dashboard overview error: {str(e)}")
         return jsonify({'error': str(e)}), 500
@@ -76,35 +81,35 @@ def get_metrics():
         from models.alert import Alert
         from models.risk import RiskScore
         from models.behavior import BehaviorLog
-        
+
         hours = request.args.get('hours', 24, type=int)
         since = datetime.utcnow() - timedelta(hours=hours)
-        
+
         # Alert timeline (hourly)
         alert_timeline = []
         for i in range(hours):
             hour_start = since + timedelta(hours=i)
             hour_end = since + timedelta(hours=i+1)
-            
+
             count = Alert.query.filter(
                 Alert.detected_at >= hour_start,
                 Alert.detected_at < hour_end
             ).count()
-            
+
             alert_timeline.append({
                 'hour': hour_start.isoformat(),
                 'count': count
             })
-        
+
         # Risk score distribution
         risk_distribution = {'low': 0, 'medium': 0, 'high': 0, 'critical': 0}
-        
+
         # Get latest risk score for each user
         subquery = db.session.query(
             RiskScore.user_id,
             func.max(RiskScore.calculated_at).label('max_date')
         ).group_by(RiskScore.user_id).subquery()
-        
+
         latest_scores = RiskScore.query.join(
             subquery,
             db.and_(
@@ -112,16 +117,16 @@ def get_metrics():
                 RiskScore.calculated_at == subquery.c.max_date
             )
         ).all()
-        
+
         for score in latest_scores:
             risk_distribution[score.risk_level] = risk_distribution.get(score.risk_level, 0) + 1
-        
+
         # Activity by type
         activity_by_type = db.session.query(
             BehaviorLog.action_type,
             func.count(BehaviorLog.id).label('count')
         ).filter(BehaviorLog.timestamp >= since).group_by(BehaviorLog.action_type).all()
-        
+
         return jsonify({
             'success': True,
             'alert_timeline': alert_timeline,
@@ -131,7 +136,7 @@ def get_metrics():
                 for a in activity_by_type
             ]
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Metrics error: {str(e)}")
         return jsonify({'error': str(e)}), 500
@@ -143,16 +148,16 @@ def get_users_at_risk():
     try:
         from models.user import User
         from models.risk import RiskScore
-        
+
         limit = request.args.get('limit', 10, type=int)
-        min_risk = request.args.get('min_risk', 50, type=int)
-        
+        min_risk = request.args.get('min_risk', 25, type=int)
+
         # Get users with high risk scores
         subquery = db.session.query(
             RiskScore.user_id,
             func.max(RiskScore.calculated_at).label('max_date')
         ).group_by(RiskScore.user_id).subquery()
-        
+
         high_risk_users = db.session.query(User, RiskScore).join(
             RiskScore, User.id == RiskScore.user_id
         ).join(
@@ -162,9 +167,9 @@ def get_users_at_risk():
                 RiskScore.calculated_at == subquery.c.max_date
             )
         ).filter(
-            RiskScore.overall_score >= min_risk
+            db.or_(RiskScore.overall_score >= min_risk, User.is_flagged.is_(True))
         ).order_by(RiskScore.overall_score.desc()).limit(limit).all()
-        
+
         return jsonify({
             'success': True,
             'users': [
@@ -175,7 +180,7 @@ def get_users_at_risk():
                 for user, score in high_risk_users
             ]
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Users at risk error: {str(e)}")
         return jsonify({'error': str(e)}), 500
@@ -186,31 +191,31 @@ def get_recent_alerts():
     """Get recent alerts with filtering"""
     try:
         from models.alert import Alert
-        
+
         # Query parameters
         severity = request.args.get('severity')
         status = request.args.get('status')
         limit = request.args.get('limit', 20, type=int)
         hours = request.args.get('hours', 24, type=int)
-        
+
         since = datetime.utcnow() - timedelta(hours=hours)
-        
+
         # Build query
         query = Alert.query.filter(Alert.detected_at >= since)
-        
+
         if severity:
             query = query.filter_by(severity=severity)
         if status:
             query = query.filter_by(status=status)
-        
+
         alerts = query.order_by(Alert.detected_at.desc()).limit(limit).all()
-        
+
         return jsonify({
             'success': True,
             'alerts': [alert.to_dict(include_details=True) for alert in alerts],
             'total': query.count()
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Recent alerts error: {str(e)}")
         return jsonify({'error': str(e)}), 500
@@ -221,20 +226,20 @@ def get_system_health():
     """Get system health status"""
     try:
         from app import ml_engine, risk_engine, alert_manager
-        
+
         # Check database connection
         db_status = 'healthy'
         try:
-            db.session.execute('SELECT 1')
+            db.session.execute(db.text('SELECT 1'))
         except:
             db_status = 'error'
-        
+
         # Get ML model status
-        ml_status = ml_engine.get_model_stats() if ml_engine.global_model else {'status': 'not_initialized'}
-        
-        # Get queue sizes (simulated)
+        ml_status = ml_engine.get_model_stats()
+
+        from models.alert import Alert
         pending_alerts = Alert.query.filter_by(status='new').count()
-        
+
         return jsonify({
             'success': True,
             'timestamp': datetime.utcnow().isoformat(),
@@ -247,9 +252,9 @@ def get_system_health():
             'queues': {
                 'pending_alerts': pending_alerts
             },
-            'overall_status': 'healthy' if db_status == 'healthy' else 'degraded'
+            'overall_status': 'healthy' if db_status == 'healthy' and ml_status['trained'] else 'degraded'
         }), 200
-        
+
     except Exception as e:
         logger.error(f"System health error: {str(e)}")
         return jsonify({'error': str(e)}), 500
@@ -261,12 +266,12 @@ def get_activity_feed():
     try:
         from models.behavior import BehaviorLog
         from models.alert import Alert
-        
+
         limit = request.args.get('limit', 50, type=int)
-        
+
         # Get recent behavior logs and alerts
         logs = BehaviorLog.query.order_by(BehaviorLog.timestamp.desc()).limit(limit).all()
-        
+
         # Combine into feed
         feed = []
         for log in logs:
@@ -278,15 +283,15 @@ def get_activity_feed():
                 'action': log.action_type,
                 'details': log.to_dict()
             })
-        
+
         # Sort by timestamp
         feed.sort(key=lambda x: x['timestamp'], reverse=True)
-        
+
         return jsonify({
             'success': True,
             'feed': feed[:limit]
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Activity feed error: {str(e)}")
         return jsonify({'error': str(e)}), 500

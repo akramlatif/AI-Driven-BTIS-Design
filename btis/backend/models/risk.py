@@ -190,10 +190,10 @@ class RiskThreshold(db.Model):
     name = db.Column(db.String(50), nullable=False, unique=True)
     
     # Threshold values
-    low_threshold = db.Column(db.Float, default=25.0)
-    medium_threshold = db.Column(db.Float, default=50.0)
-    high_threshold = db.Column(db.Float, default=75.0)
-    critical_threshold = db.Column(db.Float, default=90.0)
+    low_threshold = db.Column(db.Float, default=0.0)
+    medium_threshold = db.Column(db.Float, default=25.0)
+    high_threshold = db.Column(db.Float, default=50.0)
+    critical_threshold = db.Column(db.Float, default=75.0)
     
     # Actions at each level
     low_action = db.Column(db.String(50), default='log')

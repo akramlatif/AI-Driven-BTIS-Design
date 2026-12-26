@@ -1,3 +1,4 @@
+import { useAuth } from '@/hooks/use-auth';
 import { useState } from 'react';
 import { usersAPI, behaviorAPI } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -30,8 +31,9 @@ interface UserProfileModalProps {
 }
 
 export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: UserProfileModalProps) {
+  const canEdit = useAuth().user?.role !== 'operator';
   const [isLoading, setIsLoading] = useState(false);
-  const [timeline, setTimeline] = useState<any[]>([]);
+  const [timeline, setTimeline] = useState<import('@/lib/api').TimelineEntry[]>([]);
   const [showTimeline, setShowTimeline] = useState(false);
 
   if (!user) return null;
@@ -44,10 +46,10 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
   };
 
   const getProgressColor = (score: number) => {
-    if (score >= 75) return 'bg-red-600';
-    if (score >= 50) return 'bg-orange-500';
-    if (score >= 25) return 'bg-yellow-500';
-    return 'bg-green-500';
+    if (score >= 75) return 'bg-slate-700 [&>div]:bg-red-600';
+    if (score >= 50) return 'bg-slate-700 [&>div]:bg-orange-500';
+    if (score >= 25) return 'bg-slate-700 [&>div]:bg-yellow-500';
+    return 'bg-slate-700 [&>div]:bg-green-500';
   };
 
   const handleToggleFlag = async () => {
@@ -57,7 +59,7 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
       onUserUpdate?.();
       onOpenChange(false);
     } catch (err) {
-      console.error('Failed to toggle flag:', err);
+      window.alert(err instanceof Error ? err.message : 'Failed to toggle flag');
     } finally {
       setIsLoading(false);
     }
@@ -70,7 +72,7 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
       setTimeline(data.timeline || []);
       setShowTimeline(true);
     } catch (err) {
-      console.error('Failed to load timeline:', err);
+      window.alert(err instanceof Error ? err.message : 'Failed to load timeline');
     } finally {
       setIsLoading(false);
     }
@@ -85,7 +87,7 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
             <DialogTitle>User Profile</DialogTitle>
           </div>
         </DialogHeader>
-        
+
         <div className="space-y-4 mt-4">
           {/* User Header */}
           <div className="flex items-center gap-4">
@@ -111,7 +113,7 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
               <p className="text-xs text-slate-400 capitalize">{user.risk_level} Risk</p>
             </div>
           </div>
-          
+
           {/* Risk Score Progress */}
           <div className="p-4 rounded-lg bg-slate-800/50">
             <div className="flex justify-between text-sm mb-2">
@@ -120,17 +122,17 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
             </div>
             <Progress value={user.risk_score} className={`h-3 ${getProgressColor(user.risk_score)}`} />
           </div>
-          
+
           {/* Info Grid */}
           <div className="grid grid-cols-2 gap-4 p-4 rounded-lg bg-slate-800/50">
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-slate-400" />
               <div>
-                <p className="text-xs text-slate-400">Last Activity</p>
+                <p className="text-xs text-slate-400">Last Login</p>
                 <p className="text-sm">{user.last_activity}</p>
               </div>
             </div>
-            
+
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-slate-400" />
               <div>
@@ -139,26 +141,27 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
               </div>
             </div>
           </div>
-          
+
           {/* Timeline (if loaded) */}
+          {showTimeline && !timeline.length && <p>No events in the last 24 hours.</p>}
           {showTimeline && timeline.length > 0 && (
             <div className="p-4 rounded-lg bg-slate-800/50 max-h-48 overflow-y-auto">
               <p className="text-xs font-medium text-slate-400 uppercase mb-2">Recent Activity</p>
               <div className="space-y-2">
-                {timeline.slice(0, 5).map((item: any, idx: number) => (
+                {timeline.slice(-10).reverse().map((item, idx) => (
                   <div key={idx} className="flex items-center gap-2 text-sm">
                     <Activity className="h-3 w-3 text-cyan-500" />
-                    <span className="flex-1">{item.action || item.event_type}</span>
+                    <span className="flex-1">{item.action_type}</span>
                     <span className="text-xs text-slate-500">{item.timestamp}</span>
                   </div>
                 ))}
               </div>
             </div>
           )}
-          
+
           {/* Actions */}
           <div className="flex gap-2 pt-2">
-            <Button 
+            <Button
               onClick={handleViewTimeline}
               disabled={isLoading}
               variant="outline"
@@ -171,8 +174,9 @@ export function UserProfileModal({ user, open, onOpenChange, onUserUpdate }: Use
               )}
               View Timeline
             </Button>
-            
-            <Button 
+
+            <Button
+              hidden={!canEdit}
               onClick={handleToggleFlag}
               disabled={isLoading}
               className={`flex-1 ${user.is_flagged ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'}`}

@@ -10,336 +10,87 @@ from app import db
 logger = logging.getLogger(__name__)
 
 def create_admin_user():
-    """Create default admin user if not exists"""
+    from flask import current_app
     from models.user import User, UserProfile
-    
-    try:
-        # Check if admin exists
-        admin = User.query.filter_by(username='admin').first()
-        
-        if not admin:
-            # Create admin user
-            admin = User(
-                username='admin',
-                email='admin@btis.local',
-                role='admin',
-                department='Security',
-                is_active=True
-            )
-            admin.set_password('admin123')  # Change in production!
-            
-            db.session.add(admin)
-            db.session.flush()
-            
-            # Create profile
-            profile = UserProfile(user_id=admin.id)
-            db.session.add(profile)
-            
-            db.session.commit()
-            
-            logger.info("Created default admin user")
-            
-            # Create demo users
-            create_demo_users()
-            
-        return True
-        
-    except Exception as e:
-        logger.error(f"Error creating admin user: {str(e)}")
-        print(f"CRITICAL ERROR creating admin user: {str(e)}")  # Force print to stdout
-        db.session.rollback()
-        return False
+    from getpass import getpass
+    if not User.query.filter_by(username='admin').first():
+        password = os.getenv('BTIS_ADMIN_PASSWORD') or getpass('Choose initial admin password (12+ characters) ')
+        if len(password) < 12:
+            raise ValueError('Use at least 12 characters')
+        admin = User(username='admin', email='admin@btis.local', role='admin', department='Security')
+        admin.set_password(password)
+        admin.profile = UserProfile()
+        db.session.add(admin)
+        db.session.commit()
+    if current_app.config['DEMO_MODE']:
+        create_demo_users()
+
+
+DEMO_NAMES = ('john.doe', 'jane.smith', 'bob.wilson', 'alice.brown', 'malicious.user')
 
 
 def create_demo_users():
-    """Create demo users for testing"""
+    from app import ml_engine, risk_engine
     from models.user import User, UserProfile
-    
-    demo_users = [
-        {
-            'username': 'john.doe',
-            'email': 'john.doe@company.com',
-            'role': 'analyst',
-            'department': 'Finance'
-        },
-        {
-            'username': 'jane.smith',
-            'email': 'jane.smith@company.com',
-            'role': 'analyst',
-            'department': 'HR'
-        },
-        {
-            'username': 'bob.wilson',
-            'email': 'bob.wilson@company.com',
-            'role': 'operator',
-            'department': 'IT'
-        },
-        {
-            'username': 'alice.brown',
-            'email': 'alice.brown@company.com',
-            'role': 'analyst',
-            'department': 'Engineering'
-        },
-        {
-            'username': 'malicious.user',
-            'email': 'suspicious@external.com',
-            'role': 'analyst',
-            'department': 'Contractor'
-        }
-    ]
-    
-    try:
-        for user_data in demo_users:
-            existing = User.query.filter_by(username=user_data['username']).first()
-            if not existing:
-                user = User(
-                    username=user_data['username'],
-                    email=user_data['email'],
-                    role=user_data['role'],
-                    department=user_data['department'],
-                    is_active=True
-                )
-                user.set_password('password123')
-                
-                db.session.add(user)
-                db.session.flush()
-                
-                profile = UserProfile(user_id=user.id)
-                db.session.add(profile)
-                
-                logger.info(f"Created demo user: {user_data['username']}")
-        
-        db.session.commit()
-        
-        # Generate demo behavior data
+    from models.behavior import BehaviorLog
+    from secrets import token_urlsafe
+    for name in DEMO_NAMES:
+        if not User.query.filter_by(username=name).first():
+            user = User(username=name, email=f'{name}@example.invalid', role='operator')
+            user.set_password(token_urlsafe(32))
+            user.profile = UserProfile()
+            db.session.add(user)
+    db.session.commit()
+    if not BehaviorLog.query.filter(BehaviorLog.raw_data['source'].as_string() == 'demo_baseline').first():
         generate_demo_behavior()
-        
-    except Exception as e:
-        logger.error(f"Error creating demo users: {str(e)}")
-        db.session.rollback()
+        for user in User.query.filter(User.username.in_(DEMO_NAMES)).all():
+            risk_engine.calculate_user_risk(user.id)
+    if not ml_engine.get_model_stats()['trained']:
+        ml_engine.retrain_all_models()
+
+
+def baseline_events(user_id, seed):
+    from models.behavior import BehaviorLog
+    from datetime import timedelta
+    from random import Random
+    rng = Random(seed)
+    for day in range(1, 9):
+        start = (datetime.utcnow() - timedelta(days=day)).replace(hour=9, minute=0)
+        for _ in range(12):
+            action = rng.choice(['file_access', 'file_access', 'login', 'command', 'logout'])
+            yield BehaviorLog(user_id=user_id, timestamp=start + timedelta(minutes=rng.randrange(480)),
+                              action_type=action, sensitivity_level='high' if rng.random() < .08 else 'low',
+                              session_duration_minutes=rng.randint(30, 480) if action == 'logout' else 0,
+                              raw_data={'source': 'demo_baseline'})
 
 
 def generate_demo_behavior():
-    """Generate demo behavior data"""
     from models.user import User
-    from models.behavior import BehaviorLog
-    from datetime import timedelta
-    import random
-    
-    try:
-        users = User.query.filter(User.username != 'admin').all()
-        
-        # Generate normal behavior for most users
-        for user in users[:4]:  # First 4 users - normal behavior
-            generate_normal_behavior(user.id)
-        
-        # Generate suspicious behavior for last user
-        if len(users) >= 5:
-            generate_suspicious_behavior(users[4].id)
-        
-        logger.info("Generated demo behavior data")
-        
-    except Exception as e:
-        logger.error(f"Error generating demo behavior: {str(e)}")
-
-
-def generate_normal_behavior(user_id):
-    """Generate normal behavior patterns"""
-    from models.behavior import BehaviorLog
-    from datetime import timedelta
-    import random
-    
-    now = datetime.utcnow()
-    
-    # Generate login during business hours
-    login_time = now - timedelta(days=1, hours=2)
-    login_time = login_time.replace(hour=9, minute=random.randint(0, 59))
-    
-    log = BehaviorLog(
-        user_id=user_id,
-        action_type='login',
-        ip_address=f'10.0.1.{random.randint(10, 100)}',
-        timestamp=login_time,
-        is_anomalous=False,
-        anomaly_score=random.uniform(0, 15),
-        processed=True
-    )
-    db.session.add(log)
-    
-    # Generate file accesses
-    for i in range(random.randint(10, 30)):
-        file_log = BehaviorLog(
-            user_id=user_id,
-            action_type='file_access',
-            resource=f'/docs/document_{i}.pdf',
-            sensitivity_level='low',
-            timestamp=login_time + timedelta(minutes=random.randint(1, 480)),
-            is_anomalous=False,
-            anomaly_score=random.uniform(0, 10),
-            processed=True
-        )
-        db.session.add(file_log)
-    
-    # Generate commands
-    for i in range(random.randint(20, 50)):
-        cmd_log = BehaviorLog(
-            user_id=user_id,
-            action_type='command',
-            action_subtype='user',
-            timestamp=login_time + timedelta(minutes=random.randint(1, 480)),
-            is_anomalous=False,
-            anomaly_score=random.uniform(0, 8),
-            processed=True
-        )
-        db.session.add(cmd_log)
-    
-    # Logout
-    logout_log = BehaviorLog(
-        user_id=user_id,
-        action_type='logout',
-        timestamp=login_time + timedelta(hours=random.randint(7, 9)),
-        session_duration_minutes=random.randint(420, 540),
-        is_anomalous=False,
-        anomaly_score=random.uniform(0, 5),
-        processed=True
-    )
-    db.session.add(logout_log)
-    
+    for user in User.query.filter(User.username.in_(DEMO_NAMES)).all():
+        db.session.add_all(list(baseline_events(user.id, user.id)))
     db.session.commit()
 
 
-def generate_suspicious_behavior(user_id):
-    """Generate suspicious behavior patterns"""
+def suspicious_events(user_id):
     from models.behavior import BehaviorLog
     from datetime import timedelta
-    import random
-    
     now = datetime.utcnow()
-    
-    # Suspicious after-hours login
-    login_time = now - timedelta(hours=6)
-    login_time = login_time.replace(hour=2, minute=random.randint(0, 59))  # 2 AM
-    
-    log = BehaviorLog(
-        user_id=user_id,
-        action_type='login',
-        ip_address='203.0.113.25',  # Suspicious IP
-        timestamp=login_time,
-        is_anomalous=True,
-        anomaly_score=random.uniform(60, 80),
-        anomaly_features={'login_hour': 2.5, 'after_hours_activity': 1},
-        processed=True
-    )
-    db.session.add(log)
-    
-    # Mass file downloads of sensitive files
-    for i in range(50):  # Much higher than normal
-        file_log = BehaviorLog(
-            user_id=user_id,
-            action_type='file_download',
-            resource=f'/confidential/customer_data_{i}.csv',
-            sensitivity_level='critical',
-            timestamp=login_time + timedelta(minutes=random.randint(1, 60)),
-            is_anomalous=True,
-            anomaly_score=random.uniform(70, 95),
-            anomaly_features={'file_access_count': 50, 'sensitive_access_count': 50},
-            processed=True
-        )
-        db.session.add(file_log)
-    
-    # Data export
-    export_log = BehaviorLog(
-        user_id=user_id,
-        action_type='data_export',
-        resource='/data/financial_records.zip',
-        sensitivity_level='critical',
-        timestamp=login_time + timedelta(minutes=45),
-        is_anomalous=True,
-        anomaly_score=85.5,
-        anomaly_features={'data_export_count': 1, 'sensitive_access_count': 1},
-        processed=True
-    )
-    db.session.add(export_log)
-    
-    # Failed privilege escalation
-    priv_log = BehaviorLog(
-        user_id=user_id,
-        action_type='privilege_escalation',
-        resource='sudo su -',
-        timestamp=login_time + timedelta(minutes=30),
-        is_anomalous=True,
-        anomaly_score=90.0,
-        anomaly_features={'privilege_escalation_count': 1},
-        processed=True
-    )
-    db.session.add(priv_log)
-    
-    db.session.commit()
-    
-    # Create risk score and alert for this user
-    create_demo_alert(user_id)
+    start = now.replace(hour=2, minute=0, second=0)
+    if start + timedelta(minutes=5) > now:
+        start -= timedelta(days=1)
+    actions = ['login'] + ['file_download'] * 50 + ['data_export', 'privilege_escalation']
+    for index, action in enumerate(actions):
+        yield BehaviorLog(user_id=user_id, timestamp=start + timedelta(seconds=index * 5),
+                          action_type=action, sensitivity_level='critical' if index else 'low',
+                          raw_data={'source': 'demo_scenario'})
 
 
-def create_demo_alert(user_id):
-    """Create demo alert for suspicious user"""
-    from models.alert import Alert
-    from models.risk import RiskScore
-    from models.user import User
-    
-    try:
-        # Create risk score
-        risk_score = RiskScore(
-            user_id=user_id,
-            overall_score=87.5,
-            risk_level='high',
-            behavior_score=85.0,
-            access_score=90.0,
-            time_score=80.0,
-            volume_score=95.0,
-            privilege_score=85.0,
-            confidence=0.85,
-            trend_direction='increasing',
-            top_factors=[
-                {'type': 'time', 'name': 'after_hours_activity', 'contribution': 80},
-                {'type': 'volume', 'name': 'mass_file_download', 'contribution': 95},
-                {'type': 'access', 'name': 'sensitive_file_access', 'contribution': 90}
-            ]
-        )
-        db.session.add(risk_score)
-        db.session.commit()
-        
-        # Create alert
-        user = User.query.get(user_id)
-        
-        alert = Alert(
-            alert_id=Alert.generate_alert_id(),
-            user_id=user_id,
-            severity='high',
-            category='insider_threat',
-            alert_type='behavior_deviation',
-            title=f'Potential Insider Threat: {user.username}',
-            description=f'User {user.username} exhibited multiple suspicious behaviors including after-hours access, mass file downloads, and data export attempts.',
-            risk_score=87.5,
-            risk_factors=[
-                {'type': 'time_anomaly', 'description': 'Login at 2:00 AM'},
-                {'type': 'volume_spike', 'description': 'Downloaded 50+ sensitive files'},
-                {'type': 'data_exfiltration', 'description': 'Attempted data export'}
-            ],
-            evidence=[
-                {'type': 'login_log', 'timestamp': (datetime.utcnow() - timedelta(hours=6)).isoformat(), 'details': 'Login from suspicious IP'},
-                {'type': 'file_access', 'count': 50, 'sensitivity': 'critical'}
-            ],
-            status='new',
-            detected_at=datetime.utcnow()
-        )
-        db.session.add(alert)
-        db.session.commit()
-        
-        logger.info(f"Created demo alert for user {user_id}")
-        
-    except Exception as e:
-        logger.error(f"Error creating demo alert: {str(e)}")
-        db.session.rollback()
+def evaluation_events():
+    # Independent examples only, never persisted or used for model fitting.
+    for event in baseline_events(None, 202601):
+        yield event, False
+    for event in suspicious_events(None):
+        yield event, True
 
 
 def format_datetime(dt):

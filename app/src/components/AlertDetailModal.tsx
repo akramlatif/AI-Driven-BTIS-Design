@@ -1,3 +1,4 @@
+import { useAuth } from '@/hooks/use-auth';
 import { useState } from 'react';
 import { alertsAPI } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ interface AlertDetailModalProps {
 }
 
 export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: AlertDetailModalProps) {
+  const canEdit = useAuth().user?.role !== 'operator';
   const [isLoading, setIsLoading] = useState(false);
   const [actionType, setActionType] = useState<'ack' | 'resolve' | null>(null);
 
@@ -59,7 +61,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
       onStatusChange?.();
       onOpenChange(false);
     } catch (err) {
-      console.error('Failed to acknowledge alert:', err);
+      window.alert(err instanceof Error ? err.message : 'Failed to acknowledge alert');
     } finally {
       setIsLoading(false);
       setActionType(null);
@@ -74,7 +76,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
       onStatusChange?.();
       onOpenChange(false);
     } catch (err) {
-      console.error('Failed to resolve alert:', err);
+      window.alert(err instanceof Error ? err.message : 'Failed to resolve alert');
     } finally {
       setIsLoading(false);
       setActionType(null);
@@ -90,7 +92,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
             <DialogTitle>Alert Details</DialogTitle>
           </div>
         </DialogHeader>
-        
+
         <div className="space-y-4 mt-4">
           {/* Alert ID and Severity */}
           <div className="flex items-center justify-between">
@@ -99,7 +101,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
               {alert.severity.toUpperCase()}
             </Badge>
           </div>
-          
+
           {/* Title */}
           <div>
             <h3 className="text-lg font-semibold">{alert.title}</h3>
@@ -107,7 +109,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
               {alert.description || 'Potential security threat detected based on behavioral analysis.'}
             </p>
           </div>
-          
+
           {/* Info Grid */}
           <div className="grid grid-cols-2 gap-4 p-4 rounded-lg bg-slate-800/50">
             <div className="flex items-center gap-2">
@@ -117,7 +119,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
                 <p className="font-medium">{alert.user}</p>
               </div>
             </div>
-            
+
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-slate-400" />
               <div>
@@ -127,7 +129,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
                 </p>
               </div>
             </div>
-            
+
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-slate-400" />
               <div>
@@ -135,7 +137,7 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
                 <p className="text-sm">{alert.timestamp}</p>
               </div>
             </div>
-            
+
             <div>
               <p className="text-xs text-slate-400">Status</p>
               <Badge variant="outline" className="capitalize mt-1">
@@ -143,11 +145,11 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
               </Badge>
             </div>
           </div>
-          
+
           {/* Actions */}
           <div className="flex gap-2 pt-2">
-            {alert.status !== 'acknowledged' && alert.status !== 'resolved' && (
-              <Button 
+            {canEdit && alert.status === 'new' && (
+              <Button
                 onClick={handleAcknowledge}
                 disabled={isLoading}
                 className="flex-1 bg-blue-600 hover:bg-blue-700"
@@ -160,9 +162,9 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
                 Acknowledge
               </Button>
             )}
-            
-            {alert.status !== 'resolved' && (
-              <Button 
+
+            {canEdit && alert.status !== 'resolved' && (
+              <Button
                 onClick={handleResolve}
                 disabled={isLoading}
                 variant="outline"
@@ -176,9 +178,9 @@ export function AlertDetailModal({ alert, open, onOpenChange, onStatusChange }: 
                 Resolve
               </Button>
             )}
-            
-            <Button 
-              variant="ghost" 
+
+            <Button
+              variant="ghost"
               onClick={() => onOpenChange(false)}
               className="flex-1"
             >

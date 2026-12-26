@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '@/components/AuthContext';
+import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -26,14 +26,14 @@ export function LoginModal({ open, onOpenChange }: LoginModalProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    
+
     try {
       await login(username, password);
       onOpenChange(false);
       setUsername('');
       setPassword('');
-    } catch (err: any) {
-      setError(err.message || 'Login failed. Please try again.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed. Please try again.');
     }
   };
 
@@ -49,14 +49,14 @@ export function LoginModal({ open, onOpenChange }: LoginModalProps) {
             Enter your credentials to access the SOC Dashboard
           </DialogDescription>
         </DialogHeader>
-        
+
         <form onSubmit={handleSubmit} className="space-y-4 mt-4">
           {error && (
             <div className="p-3 rounded-lg bg-red-950/50 border border-red-600/50 text-red-400 text-sm">
               {error}
             </div>
           )}
-          
+
           <div className="space-y-2">
             <Label htmlFor="username">Username</Label>
             <Input
@@ -68,7 +68,7 @@ export function LoginModal({ open, onOpenChange }: LoginModalProps) {
               required
             />
           </div>
-          
+
           <div className="space-y-2">
             <Label htmlFor="password">Password</Label>
             <Input
@@ -81,9 +81,9 @@ export function LoginModal({ open, onOpenChange }: LoginModalProps) {
               required
             />
           </div>
-          
-          <Button 
-            type="submit" 
+
+          <Button
+            type="submit"
             className="w-full bg-cyan-600 hover:bg-cyan-700"
             disabled={isLoading}
           >
@@ -96,10 +96,7 @@ export function LoginModal({ open, onOpenChange }: LoginModalProps) {
               'Sign In'
             )}
           </Button>
-          
-          <p className="text-xs text-slate-500 text-center">
-            Default: admin / admin123
-          </p>
+
         </form>
       </DialogContent>
     </Dialog>

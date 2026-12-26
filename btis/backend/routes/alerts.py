@@ -90,7 +90,7 @@ def acknowledge_alert(alert_id):
         from modules.alert_manager import AlertManager
         from app import alert_manager
         
-        user_id = get_jwt_identity()
+        user_id = int(get_jwt_identity())
         
         result = alert_manager.acknowledge_alert(alert_id, user_id)
         
@@ -314,7 +314,7 @@ def create_alert_rule():
         if not data:
             return jsonify({'error': 'No data provided'}), 400
         
-        user_id = get_jwt_identity()
+        user_id = int(get_jwt_identity())
         
         rule = AlertRule(
             name=data.get('name'),

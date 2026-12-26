@@ -1,158 +1,63 @@
 # AI-Driven BTIS Design
 
-AI-Driven BTIS Design is an intelligent system that uses Artificial Intelligence techniques to assist in the design and development of a BTIS (Behavior-Threat Intelligence System). The goal of this project is to automate security monitoring, analyze behavioral patterns, and detect potential threats in a digital environment using machine learning and intelligent data processing.
+## Behavioral Threat Intelligence System
 
-The system integrates modern AI techniques with cybersecurity concepts to improve threat detection, decision making, and system monitoring.
+BTIS is an academic security operations dashboard. It combines Isolation Forest event predictions with a weighted 24-hour risk score. Analysts can review alerts, inspect recent activity and flag accounts for investigation.
 
----
+![Dashboard with synthetic activity](docs/dashboard.png)
 
-## Project Overview
+## Project structure
 
-Cyber threats are increasing rapidly in modern network environments. Traditional security systems often fail to detect advanced threats or abnormal user behavior in real time.
+- `btis/backend/` contains the Flask API, SQLAlchemy models, alert management, scheduler and scikit-learn pipeline.
+- `app/` contains the React dashboard, TypeScript API client and frontend tests.
+- `docs/screenshots/` preserves [earlier demonstration screenshots](docs/screenshots/README.md), including the email notification example. The screenshots on this page show the current dashboard.
 
-AI-Driven BTIS Design focuses on building a smart security framework that can analyze network activities, identify suspicious behavior, and provide automated insights for administrators.
+## Run locally on Windows
 
-Artificial Intelligence and machine learning techniques are widely used in modern software engineering to automate complex tasks, improve prediction accuracy, and support intelligent decision making in software systems. ([ICCK][1])
+Clone the repository with `git clone https://github.com/akramlatif/AI-Driven-BTIS-Design.git` or open your existing checkout. Use Python 3.14 and Node.js 24 or 25. From the repository root in PowerShell, start the API in demo mode.
 
-This project demonstrates how AI techniques can be applied to enhance cybersecurity monitoring and threat detection systems.
-
----
-
-## Key Features
-
-* AI-based threat detection
-* Behavioral analysis of system activities
-* Intelligent monitoring of network events
-* Real-time data processing
-* Scalable security monitoring architecture
-* Modular system design for future improvements
-
----
-
-## System Architecture
-
-The system is designed using a modular architecture where different components handle specific tasks such as:
-
-* Data Collection
-* Network Monitoring
-* Feature Extraction
-* AI-Based Threat Detection
-* Alert Generation
-
-Each module works together to provide a complete intelligent security monitoring system.
-
----
-
-## Technologies Used
-
-The project is developed using modern technologies including:
-
-* Python
-* Machine Learning
-* Data Processing Techniques
-* Network Monitoring Concepts
-* AI-based Threat Analysis
-
----
-
-## Project Structure
-
-```
-AI-Driven-BTIS-Design
-│
-├── backend
-│   ├── api
-│   ├── ml
-│   ├── sniffer
-│   └── main.py
-│
-├── src
-│   ├── components
-│   ├── sections
-│   └── ui
-│
-├── assets
-├── README.md
-└── configuration files
+```powershell
+py -3.14 -m venv .venv-btis
+.\.venv-btis\Scripts\python.exe -m pip install -r btis/backend/requirements.txt
+Set-Location -LiteralPath btis/backend
+..\..\.venv-btis\Scripts\python.exe start.py --demo
 ```
 
----
+Choose an initial password of at least 12 characters when prompted. Sign in as `admin`. For noninteractive setup, supply `BTIS_ADMIN_PASSWORD` privately on first run. Startup preserves existing accounts and passwords. Demo training can take a while on first launch.
 
-## How to Run the Project
+Open a second PowerShell terminal from the root.
 
-### 1. Clone the Repository
-
-```
-git clone https://github.com/akramlatif/AI-Driven-BTIS-Design.git
-```
-
-### 2. Navigate to the Project Folder
-
-```
-cd AI-Driven-BTIS-Design
+```powershell
+Set-Location -LiteralPath app
+npm.cmd ci
+npm.cmd run dev
 ```
 
-### 3. Install Dependencies
+Open [the dashboard](http://localhost:5173). Select **Simulate threat**, check the calculated score and review alerts. Open **ML Models** for the global model's evaluation. **Behavior Analysis** lists the latest events in UTC.
 
-```
-pip install -r requirements.txt
-```
+Demo mode uses a separate SQLite database and model directory. Email delivery is disabled. The sample users have random passwords. The simulation inserts synthetic events and scores them with the current models. The result can vary and a new alert requires a transition into a higher alert band.
 
-### 4. Run the Application
+![Synthetic model evaluation](docs/evaluation.png)
 
-```
-python main.py
-```
+## Working with monitored data
 
----
+Omit `--demo` to use the configured database without generating synthetic records. Review an existing database for old sample data and change any legacy default passwords before using it. The server does not migrate, remove or relabel existing data. Old model files are ignored. Retrain using the new feature schema.
 
-## Future Improvements
+The backend accepts authenticated JSON events. It does not collect workstation logs automatically. Start with approved baseline data and review it before training. See the [backend guide](btis/README.md) for input fields, limitations and configuration. This prototype has not been validated against real-world threats.
 
-* Advanced AI threat detection models
-* Real-time security dashboard
-* Automated response system for detected threats
-* Integration with cloud security platforms
-* Improved visualization of network traffic
+## Checks
 
----
+From `btis/backend` run `..\..\.venv-btis\Scripts\python.exe -m unittest discover -s tests -v`. The suite uses an in-memory database, temporary models and disabled email. In `app`, run `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build`. GitHub Actions runs these checks on pushes and pull requests.
 
-## Screenshots
+## Deployment
 
-### Dashboard Overview
-
-![BTIS Dashboard Overview](docs/screenshots/dashboard-overview.png)
-
-### Security Alerts
-
-![BTIS Alerts Page](docs/screenshots/alerts-page.png)
-
-### Users at Risk
-
-![BTIS Users at Risk](docs/screenshots/users-at-risk.png)
-
-### Behavior Analysis
-
-![BTIS Behavior Analysis](docs/screenshots/behavior-analysis.png)
-
-### ML Models
-
-![BTIS ML Models](docs/screenshots/ml-models.png)
-
-### Email Alert - High Risk User Detected
-
-![BTIS Email Alert](docs/screenshots/email-alert-high-risk.jpg)
-
----
+The existing GitHub Pages workflow publishes the frontend only on pushes to `main`. The active development branch is `master`. Pages needs a separately hosted HTTPS backend, the `VITE_API_URL` build variable and an allowed frontend origin on the API.
 
 ## Author
 
 Akram Latif
 Cyber Security Student
 
----
-
 ## License
 
 This project is developed for educational and research purposes.
-
-[1]: https://www.icck.org/article/abs/jse.2025.407864?utm_source=chatgpt.com "Towards AI-Augmented Software Engineering: A Theoretical Framework"

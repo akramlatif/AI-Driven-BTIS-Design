@@ -265,6 +265,8 @@ def flag_user(user_id):
             return jsonify(error='is_flagged must be a boolean'), 400
         reason = data.get('reason', 'Manual flag by admin')
 
+        from models.audit import record_action
+        record_action(get_jwt_identity(), 'flag' if is_flagged else 'unflag', 'user-' + str(user_id))
         user.is_flagged = is_flagged
         user.flag_reason = reason if is_flagged else None
 

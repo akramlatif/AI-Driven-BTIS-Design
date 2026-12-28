@@ -41,9 +41,17 @@ for key in ('SECRET_KEY', 'JWT_SECRET_KEY'):
         raise RuntimeError(f'Set a private {key} of at least 32 characters')
     app.config[key] = value or secrets.token_urlsafe(48)
 
+database_url = os.getenv('DATABASE_URL', 'sqlite:///btis.db')
+for prefix in ('postgres://', 'postgresql://'):
+    if database_url.startswith(prefix):
+        database_url = 'postgresql+psycopg://' + database_url[len(prefix):]
+if production and not database_url.startswith('postgresql+psycopg://'):
+    raise RuntimeError('Production requires PostgreSQL via DATABASE_URL')
+
 app.config.update(
+    SQLALCHEMY_ENGINE_OPTIONS={'pool_pre_ping': True},
     DEMO_MODE=demo,
-    SQLALCHEMY_DATABASE_URI='sqlite:///btis-demo.db' if demo else os.getenv('DATABASE_URL', 'sqlite:///btis.db'),
+    SQLALCHEMY_DATABASE_URI='sqlite:///btis-demo.db' if demo else database_url,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     JWT_ACCESS_TOKEN_EXPIRES=timedelta(hours=8),
     MAX_CONTENT_LENGTH=2 * 1024 * 1024,
@@ -93,6 +101,7 @@ def periodic_risk_assessment():
             users = User.query.filter_by(is_active=True).all()
             for user in users:
                 risk_engine.calculate_user_risk(user.id)
+            socketio.emit('alerts_changed')
             logger.info(f"Risk assessment completed for {len(users)} users")
         except Exception as e:
             logger.error(f"Error in periodic risk assessment: {str(e)}")
@@ -161,6 +170,13 @@ def authorize_write():
     if role == 'analyst' and request.endpoint in ANALYST:
         return
     return jsonify(error='Insufficient permissions'), 403
+
+
+@app.after_request
+def refresh_analysts(response):
+    if request.endpoint in {'users.flag_user', 'alerts.update_incident', 'alerts.create_incident'} and response.status_code < 300:
+        socketio.emit('alerts_changed')
+    return response
 
 
 @socketio.on('connect')

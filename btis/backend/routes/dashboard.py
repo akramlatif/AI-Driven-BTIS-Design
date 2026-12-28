@@ -4,7 +4,9 @@ Provides SOC dashboard data and real-time metrics
 """
 
 from flask import current_app, Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required, get_jwt_identity
+from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
+from models.audit import AnalystAction
+from modules.insights import risk_history, feature_shift
 from datetime import datetime, timedelta
 from sqlalchemy import func
 import logging
@@ -57,6 +59,8 @@ def get_overview():
             'timestamp': datetime.utcnow().isoformat(),
             'demo': current_app.config['DEMO_MODE'],
             'period_hours': hours,
+            'history': risk_history(datetime.utcnow()),
+            'drift': feature_shift(datetime.utcnow()),
             'users': {
                 'total': total_users,
                 'active_now': active_users,
@@ -149,29 +153,25 @@ def get_users_at_risk():
         from models.user import User
         from models.risk import RiskScore
 
-        limit = request.args.get('limit', 10, type=int)
+        limit = min(100, max(1, request.args.get('limit', 10, type=int)))
+        page = max(1, request.args.get('page', 1, type=int))
         min_risk = request.args.get('min_risk', 25, type=int)
-
-        # Get users with high risk scores
-        subquery = db.session.query(
-            RiskScore.user_id,
-            func.max(RiskScore.calculated_at).label('max_date')
-        ).group_by(RiskScore.user_id).subquery()
-
-        high_risk_users = db.session.query(User, RiskScore).join(
+        latest = db.session.query(RiskScore.id, func.row_number().over(
+            partition_by=RiskScore.user_id,
+            order_by=(RiskScore.calculated_at.desc(), RiskScore.id.desc())
+        ).label('position')).subquery()
+        query = db.session.query(User, RiskScore).join(
             RiskScore, User.id == RiskScore.user_id
-        ).join(
-            subquery,
-            db.and_(
-                RiskScore.user_id == subquery.c.user_id,
-                RiskScore.calculated_at == subquery.c.max_date
-            )
-        ).filter(
+        ).join(latest, RiskScore.id == latest.c.id).filter(
+            latest.c.position == 1,
             db.or_(RiskScore.overall_score >= min_risk, User.is_flagged.is_(True))
-        ).order_by(RiskScore.overall_score.desc()).limit(limit).all()
-
+        )
+        total = query.count()
+        high_risk_users = query.order_by(RiskScore.overall_score.desc(), User.id).offset(
+            (page - 1) * limit).limit(limit).all()
         return jsonify({
             'success': True,
+            'pagination': dict(page=page, total=total, pages=(total + limit - 1) // limit),
             'users': [
                 {
                     'user': user.to_dict(),
@@ -298,3 +298,11 @@ def get_activity_feed():
 
 # Import db at the end to avoid circular imports
 from app import db
+
+@dashboard_bp.get('/audit')
+@jwt_required()
+def recent_actions():
+    if get_jwt()['role'] not in ('admin', 'analyst'):
+        return jsonify(error='Insufficient permissions'), 403
+    actions = AnalystAction.query.order_by(AnalystAction.id.desc()).limit(50).all()
+    return jsonify(actions=[action.to_dict() for action in actions])

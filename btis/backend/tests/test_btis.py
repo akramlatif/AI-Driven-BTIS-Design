@@ -10,7 +10,7 @@ from unittest.mock import patch
 storage = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
 password = secrets.token_urlsafe(20)
 os.environ.update(
-    DATABASE_URL='sqlite:///:memory:', BTIS_MODEL_DIR=storage.name,
+    DATABASE_URL=os.getenv('BTIS_TEST_DATABASE_URL', 'sqlite:///:memory:'), BTIS_MODEL_DIR=storage.name,
     BTIS_ADMIN_PASSWORD=password, BTIS_ENV='test', BTIS_DEMO='0',
     PYTHON_DOTENV_DISABLED='1', ALERT_EMAIL_ENABLED='false',
     JWT_SECRET_KEY=secrets.token_urlsafe(40), SECRET_KEY=secrets.token_urlsafe(40)
@@ -26,6 +26,9 @@ from utils.helpers import create_demo_users
 
 
 def tearDownModule():
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()
     storage.cleanup()
 
 
@@ -74,6 +77,12 @@ class SystemTests(unittest.TestCase):
         for flag in (True, False):
             response = self.client.post(path, headers=analyst, json={'is_flagged': flag})
             self.assertEqual(response.json['user']['is_flagged'], flag)
+
+        audit = '/api/dashboard/audit'
+        self.assertEqual(self.client.get(audit, headers=operator).status_code, 403)
+        entries = self.client.get(audit, headers=analyst).json['actions']
+        self.assertEqual([(row['actor'], row['action']) for row in entries[:2]],
+                         [('analyst', 'unflag'), ('analyst', 'flag')])
 
     def test_disable_revokes_session(self):
         credentials = self.login('analyst')
@@ -157,7 +166,40 @@ class SystemTests(unittest.TestCase):
             response = self.client.post(url + '/' + action, headers=self.headers, json={})
             self.assertEqual(response.json['alert']['status'], status)
         self.assertEqual(self.client.post(url + '/acknowledge', headers=self.headers).status_code, 400)
+        audit = self.client.get('/api/dashboard/audit', headers=self.headers).json['actions']
+        self.assertEqual([a['action'] for a in audit[:2]], ['resolve', 'acknowledge'])
+        data = self.client.get('/api/dashboard/overview', headers=self.headers).json
+        self.assertEqual(len(data['history']), 7)
+        self.assertIsNotNone(data['history'][-1]['peak'])
+        self.assertEqual(data['drift']['state'], 'ready')
+        self.assertGreater(len(data['drift']['features']), 0)
         event = self.client.post('/api/behavior/log', headers=self.headers, json={'action_type': 'command'})
         self.assertEqual(event.status_code, 201)
         self.assertTrue(event.json['processed'])
         self.assertEqual(self.client.get('/api/dashboard/system-health', headers=self.headers).json['overall_status'], 'healthy')
+
+    def test_z_pagination_and_filters(self):
+        with app.app_context():
+            admin = User.query.filter_by(username='admin').one()
+            for i in range(105):
+                user = User(username=f'page-{i}', email=f'p{i}@example.invalid',
+                            role='operator', password_hash=admin.password_hash)
+                db.session.add(user)
+                db.session.flush()
+                db.session.add(RiskScore(user_id=user.id, overall_score=60))
+                db.session.add(Alert(alert_id=f'page-{i}', title='100% test', description='demo',
+                                     category='test', alert_type='test', user_id=user.id,
+                                     severity='high' if i < 100 else 'medium', risk_score=60))
+            db.session.commit()
+        def get(path):
+            return self.client.get('/api/' + path, headers=self.headers).json
+        first = get('dashboard/users-at-risk?limit=100')
+        second = get('dashboard/users-at-risk?limit=100&page=2')
+        ids = [r['user']['id'] for r in first['users'] + second['users']]
+        self.assertGreaterEqual(len(set(ids)), 105)
+        self.assertEqual(len(ids), first['pagination']['total'])
+        page = get('alerts/?per_page=10&page=2&severity=high&search=PAGE-')
+        self.assertEqual(page['counts'], {'high': 100, 'medium': 5})
+        self.assertEqual(page['pagination']['pages'], 10)
+        self.assertEqual(len(page['alerts']), 10)
+        self.assertEqual(get('alerts/?search=100%25')['pagination']['total'], 105)

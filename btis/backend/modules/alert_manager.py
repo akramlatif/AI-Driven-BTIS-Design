@@ -290,6 +290,8 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
 
                 if alert.status != 'new':
                     return {'success': False, 'error': 'Only new alerts can be acknowledged'}
+                from models.audit import record_action
+                record_action(user_id, 'acknowledge', alert_id)
                 alert.acknowledge(user_id)
 
                 # Emit update
@@ -301,7 +303,7 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
                 logger.error(f"Error acknowledging alert: {str(e)}")
                 return {'success': False, 'error': str(e)}
 
-    def resolve_alert(self, alert_id, resolution, resolution_type='confirmed_threat'):
+    def resolve_alert(self, alert_id, resolution, resolution_type, actor_id):
         """Resolve an alert"""
         from app import app
         from models.alert import Alert
@@ -312,6 +314,8 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
                 if not alert:
                     return {'success': False, 'error': 'Alert not found'}
 
+                from models.audit import record_action
+                record_action(actor_id, 'resolve', alert_id)
                 alert.resolve(resolution, resolution_type)
 
                 # Emit update
@@ -331,7 +335,7 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
         except Exception as e:
             logger.error(f"Error emitting alert update: {str(e)}")
 
-    def escalate_alert(self, alert_id):
+    def escalate_alert(self, alert_id, actor_id):
         """Escalate an alert to higher severity"""
         from app import app
         from models.alert import Alert
@@ -348,6 +352,8 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
                 current_idx = severity_order.index(alert.severity)
 
                 if current_idx < len(severity_order) - 1:
+                    from models.audit import record_action
+                    record_action(actor_id, 'escalate', alert_id)
                     alert.severity = severity_order[current_idx + 1]
                     db.session.commit()
 
@@ -364,7 +370,7 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
                 logger.error(f"Error escalating alert: {str(e)}")
                 return {'success': False, 'error': str(e)}
 
-    def create_incident(self, alert_id):
+    def create_incident(self, alert_id, actor_id):
         """Create an incident from a high-severity alert"""
         from app import app
         from models.alert import Alert, Incident
@@ -392,6 +398,8 @@ This is an automated alert from the AI-Driven Behavioral Threat Intelligence Sys
                     detected_at=datetime.utcnow()
                 )
 
+                from models.audit import record_action
+                record_action(actor_id, 'create_incident', incident.incident_id)
                 db.session.add(incident)
                 db.session.commit()
 

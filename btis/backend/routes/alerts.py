@@ -3,6 +3,7 @@ Alert Routes for BTIS
 Handles alert management and incident response
 """
 
+from sqlalchemy import func, or_
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
@@ -20,7 +21,8 @@ def get_alerts():
         
         # Query parameters
         page = request.args.get('page', 1, type=int)
-        per_page = request.args.get('per_page', 20, type=int)
+        per_page = min(100, max(1, request.args.get('per_page', 20, type=int)))
+        page = max(1, page)
         severity = request.args.get('severity')
         status = request.args.get('status')
         category = request.args.get('category')
@@ -29,8 +31,7 @@ def get_alerts():
         # Build query
         query = Alert.query
         
-        if severity:
-            query = query.filter_by(severity=severity)
+
         if status:
             query = query.filter_by(status=status)
         if category:
@@ -38,14 +39,25 @@ def get_alerts():
         if user_id:
             query = query.filter_by(user_id=user_id)
         
-        # Order by detected_at descending
-        query = query.order_by(Alert.detected_at.desc())
+        search = request.args.get('search', '').strip()
+        if search:
+            from models.user import User
+            query = query.join(Alert.user).filter(or_(*[
+                field.icontains(search, autoescape=True)
+                for field in (Alert.alert_id, Alert.title, User.username)
+            ]))
+        counts = dict(query.with_entities(Alert.severity, func.count()).group_by(Alert.severity).all())
+        if severity:
+            query = query.filter(Alert.severity == severity)
+        query = query.order_by(Alert.detected_at.desc(), Alert.id.desc())
         
         # Paginate
         pagination = query.paginate(page=page, per_page=per_page, error_out=False)
         
         return jsonify({
             'success': True,
+            'counts': counts,
+            'new_count': Alert.query.filter_by(status='new').count(),
             'alerts': [alert.to_dict(include_details=True) for alert in pagination.items],
             'pagination': {
                 'page': page,
@@ -115,7 +127,7 @@ def resolve_alert(alert_id):
         resolution = data.get('resolution', 'Resolved by analyst')
         resolution_type = data.get('resolution_type', 'confirmed_threat')
         
-        result = alert_manager.resolve_alert(alert_id, resolution, resolution_type)
+        result = alert_manager.resolve_alert(alert_id, resolution, resolution_type, get_jwt_identity())
         
         if result['success']:
             return jsonify(result), 200
@@ -133,7 +145,7 @@ def escalate_alert(alert_id):
     try:
         from app import alert_manager
         
-        result = alert_manager.escalate_alert(alert_id)
+        result = alert_manager.escalate_alert(alert_id, get_jwt_identity())
         
         if result['success']:
             return jsonify(result), 200
@@ -151,7 +163,7 @@ def create_incident(alert_id):
     try:
         from app import alert_manager
         
-        result = alert_manager.create_incident(alert_id)
+        result = alert_manager.create_incident(alert_id, get_jwt_identity())
         
         if result['success']:
             return jsonify(result), 201
@@ -272,6 +284,8 @@ def update_incident(incident_id):
         if 'post_incident_report' in data:
             incident.post_incident_report = data['post_incident_report']
         
+        from models.audit import record_action
+        record_action(get_jwt_identity(), 'update_incident', incident_id)
         db.session.commit()
         
         return jsonify({

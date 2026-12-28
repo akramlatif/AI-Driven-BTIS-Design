@@ -49,7 +49,17 @@ The backend accepts authenticated JSON events. It does not collect workstation l
 
 From `btis/backend` run `..\..\.venv-btis\Scripts\python.exe -m unittest discover -s tests -v`. The suite uses an in-memory database, temporary models and disabled email. In `app`, run `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build`. GitHub Actions runs these checks on pushes and pull requests.
 
-## Deployment
+## Vercel demo
+
+[Open the public demo](https://btis-akramlatif.vercel.app/) · [View the recorded incident](docs/vercel-demo.png)
+
+The repository-root Vercel configuration builds the active `app/` dashboard. If no API URL is set, this Vercel build uses a recorded synthetic session. Select **Replay incident**, open **Alerts**, then acknowledge or resolve the alert. **Reset** restores the baseline. Reloading clears changes. No API credentials, live training, monitoring or notification delivery are needed for the demo.
+
+To reproduce the static build from `app/` in PowerShell, set `$env:VITE_PUBLIC_PREVIEW='true'` and run `npm.cmd run build` without a `VITE_API_URL`. Publish only `app/dist/`. To regenerate the recording, run `..\..\.venv-btis\Scripts\python.exe export_preview.py` from `btis/backend/` and review the generated JSON before publishing. The exporter uses an in-memory database, synthetic users, temporary models and disabled mail.
+
+For live monitoring, configure a persistent Flask service with Socket.IO, stored models and one scheduler as described in the [backend guide](btis/README.md). Set the dashboard's `VITE_API_URL` to its HTTPS API base including `/api` and allow the exact dashboard origin on the service. The API URL takes priority over preview mode. Local development retains the normal sign-in flow.
+
+## GitHub Pages
 
 The existing GitHub Pages workflow publishes the frontend only on pushes to `main`. The active development branch is `master`. Pages needs a separately hosted HTTPS backend, the `VITE_API_URL` build variable and an allowed frontend origin on the API.
 

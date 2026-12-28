@@ -1,0 +1,282 @@
+{
+  "baseline": {
+    "overview": {
+      "alerts": {
+        "by_severity": {},
+        "by_status": {},
+        "period_hours": 24,
+        "total": 0
+      },
+      "critical_alerts": [],
+      "demo": true,
+      "period_hours": 24,
+      "recent_activity": [
+        {
+          "id": 481,
+          "username": "admin",
+          "action_type": "login",
+          "timestamp": "2026-12-28T17:22:40.741205",
+          "processed": false,
+          "is_anomalous": false
+        }
+      ],
+      "risk": {
+        "avg_score": 0.0,
+        "by_level": {
+          "critical": 0,
+          "high": 0,
+          "low": 5,
+          "medium": 0
+        },
+        "max_score": 0.0,
+        "total_users": 5
+      },
+      "success": true,
+      "timestamp": "2026-12-28T17:22:40.828161",
+      "users": {
+        "active_now": 1,
+        "flagged": 0,
+        "flagged_percentage": 0.0,
+        "total": 6
+      }
+    },
+    "alerts": [],
+    "users": [],
+    "timelines": {}
+  },
+  "model": {
+    "contamination": 0.1,
+    "evaluation": {
+      "f1": 0.896551724137931,
+      "fn": 1,
+      "fp": 11,
+      "precision": 0.8253968253968254,
+      "recall": 0.9811320754716981,
+      "samples": 149,
+      "tn": 85,
+      "tp": 52
+    },
+    "feature_columns": [
+      "login_hour",
+      "session_duration",
+      "file_access_count",
+      "command_count",
+      "failed_login_count",
+      "sensitive_access_count",
+      "data_export_count",
+      "privilege_escalation_count",
+      "after_hours_activity",
+      "weekend_activity"
+    ],
+    "model_type": "global",
+    "n_estimators": 100,
+    "samples": 480,
+    "trained": true,
+    "trained_at": "2026-12-28T17:22:34.892217+00:00",
+    "user_models": 5
+  },
+  "simulation": {
+    "anomalies": 52,
+    "logs_created": 53,
+    "new_risk_score": 69.0,
+    "risk_level": "high",
+    "success": true,
+    "user": "malicious.user"
+  },
+  "incident": {
+    "overview": {
+      "alerts": {
+        "by_severity": {
+          "high": 1
+        },
+        "by_status": {
+          "new": 1
+        },
+        "period_hours": 24,
+        "total": 1
+      },
+      "critical_alerts": [
+        {
+          "severity": "high",
+          "title": "High Risk User Detected: malicious.user"
+        }
+      ],
+      "demo": true,
+      "period_hours": 24,
+      "recent_activity": [
+        {
+          "id": 481,
+          "username": "admin",
+          "action_type": "login",
+          "timestamp": "2026-12-28T17:22:40.741205",
+          "processed": false,
+          "is_anomalous": false
+        },
+        {
+          "id": 534,
+          "username": "malicious.user",
+          "action_type": "privilege_escalation",
+          "timestamp": "2026-12-28T02:04:20.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 533,
+          "username": "malicious.user",
+          "action_type": "data_export",
+          "timestamp": "2026-12-28T02:04:15.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 532,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:04:10.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 531,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:04:05.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 530,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:04:00.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 529,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:55.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 528,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:50.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 527,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:45.895382",
+          "processed": true,
+          "is_anomalous": true
+        },
+        {
+          "id": 526,
+          "username": "malicious.user",
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:40.895382",
+          "processed": true,
+          "is_anomalous": true
+        }
+      ],
+      "risk": {
+        "avg_score": 13.8,
+        "by_level": {
+          "critical": 0,
+          "high": 1,
+          "low": 4,
+          "medium": 0
+        },
+        "max_score": 69.0,
+        "total_users": 5
+      },
+      "success": true,
+      "timestamp": "2026-12-28T17:22:41.162392",
+      "users": {
+        "active_now": 1,
+        "flagged": 0,
+        "flagged_percentage": 0.0,
+        "total": 6
+      }
+    },
+    "alerts": [
+      {
+        "alert_id": "ALT-20261228-81cafc87d639",
+        "username": "malicious.user",
+        "title": "High Risk User Detected: malicious.user",
+        "description": "User risk score elevated to 69.0. Top factors: behavior_anomaly, access_anomaly, volume_anomaly, time_anomaly, sensitive_file_access",
+        "severity": "high",
+        "detected_at": "2026-12-28T17:22:41.074627",
+        "status": "new",
+        "risk_score": 69.0
+      }
+    ],
+    "users": [
+      {
+        "user": {
+          "id": 6,
+          "username": "malicious.user",
+          "role": "operator",
+          "is_flagged": false,
+          "last_login": null,
+          "email": "malicious.user@example.invalid"
+        },
+        "risk_score": {
+          "overall_score": 69.0,
+          "risk_level": "high",
+          "calculated_at": "2026-12-28T17:22:41.027576"
+        }
+      }
+    ],
+    "timelines": {
+      "6": [
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:35.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:40.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:45.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:50.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:03:55.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:04:00.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:04:05.895382"
+        },
+        {
+          "action_type": "file_download",
+          "timestamp": "2026-12-28T02:04:10.895382"
+        },
+        {
+          "action_type": "data_export",
+          "timestamp": "2026-12-28T02:04:15.895382"
+        },
+        {
+          "action_type": "privilege_escalation",
+          "timestamp": "2026-12-28T02:04:20.895382"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,7 @@
 // API Service Layer for BTIS Frontend
 // Handles all communication with the Flask backend
 
+export const PUBLIC_PREVIEW = import.meta.env?.VITE_PUBLIC_PREVIEW === 'true' && !import.meta.env?.VITE_API_URL;
 export const API_BASE_URL = (import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5000/api').replace(/\/$/, '');
 export interface Account { id: number; username: string; email: string; role: string }
 export interface Overview {
@@ -39,6 +40,10 @@ async function apiFetch<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  if (PUBLIC_PREVIEW) {
+    const { previewRequest } = await import('./preview.ts');
+    return previewRequest(endpoint, options) as T;
+  }
   const token = getToken();
 
   const headers: HeadersInit = {

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { io } from 'socket.io-client'
-import { API_BASE_URL, getToken, loadDashboard } from '@/lib/api'
+import { PUBLIC_PREVIEW, API_BASE_URL, getToken, loadDashboard } from '@/lib/api'
 import {
   Shield, AlertTriangle, Users, Activity,
   Clock,
@@ -92,6 +92,7 @@ function AppContent() {
   const refresh = () => setRevision(value => value + 1)
 
   useEffect(() => {
+    if (PUBLIC_PREVIEW) return
     const socket = io(new URL(API_BASE_URL, location.origin).origin, {auth: {token: getToken()}})
     socket.on('connect', () => { setConnected(true); refresh() })
     socket.on('disconnect', () => setConnected(false))
@@ -112,7 +113,7 @@ function AppContent() {
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Dashboard unavailable')
       } finally {
-        if (!cancelled) timer = window.setTimeout(read, 30000)
+        if (!cancelled && !PUBLIC_PREVIEW) timer = window.setTimeout(read, 30000)
       }
     }
     void read()
@@ -234,7 +235,8 @@ function AppContent() {
     setSimulating(true)
     await perform(async () => {
       const result = await dashboardAPI.simulate()
-      setNotice('Demo recorded ' + result.logs_created + ' events, ' + result.anomalies +
+      if (PUBLIC_PREVIEW) { setActiveTab('overview'); setPage(1); setSearch(''); setStatusFilter('all'); setSeverityFilter('all') }
+      setNotice((PUBLIC_PREVIEW ? 'Replayed ' : 'Demo recorded ') + result.logs_created + ' events, ' + result.anomalies +
         ' anomalies and a risk score of ' + result.new_risk_score + '/100.')
     })
     setSimulating(false)
@@ -278,21 +280,21 @@ function AppContent() {
           </div>
 
           <div className="flex items-center gap-1 md:gap-4">
-            {overview.demo && user?.role === 'admin' && (
+            {overview.demo && (PUBLIC_PREVIEW || user?.role === 'admin') && (
               <Button variant="destructive" disabled={simulating} onClick={handleSimulateThreat}>
-                {simulating ? 'Scoring...' : 'Simulate threat'}
+                {PUBLIC_PREVIEW ? 'Replay incident' : simulating ? 'Scoring...' : 'Simulate threat'}
               </Button>
             )}
             <div className="hidden md:block text-sm text-slate-300">
-              {error ? 'Data stale' : connected ? 'Live alerts' : 'Polling every 30s'}
+              {PUBLIC_PREVIEW ? 'Recorded demo' : error ? 'Data stale' : connected ? 'Live alerts' : 'Polling every 30s'}
             </div>
             <Button aria-label="View alerts" variant="ghost" size="icon" onClick={() => setActiveTab('alerts')}>
               <Bell className="h-5 w-5" /> {newCount}
             </Button>
             <span className="hidden md:block text-sm">{user?.username}</span>
-            <Button aria-label="Sign out" variant="ghost" size="icon" onClick={logout}>
+            {PUBLIC_PREVIEW ? <Button variant="outline" onClick={logout}>Reset</Button> : <Button aria-label="Sign out" variant="ghost" size="icon" onClick={logout}>
               <LogOut className="h-4 w-4" />
-            </Button>
+            </Button>}
           </div>
         </div>
       </header>
@@ -355,7 +357,7 @@ function AppContent() {
 
         {/* Main Content */}
         <main className="flex-1 min-w-0 p-4 md:p-6 overflow-auto">
-          {overview.demo && <p className="mb-4 text-amber-300">Demo mode · Synthetic events and evaluation data</p>}
+          {overview.demo && <p className="mb-4 text-amber-300">{PUBLIC_PREVIEW ? 'Synthetic demo · Replay the recorded incident to investigate an alert. Changes stay in this tab until reset or reload.' : 'Demo mode · Synthetic events and evaluation data'}</p>}
           {error && <p role="alert" className="text-red-400 mb-4">Showing stale data. {error} <Button onClick={refresh}>Retry</Button></p>}
           {notice && <p role="status" className="mb-4 text-cyan-300">{notice}</p>}
           {activeTab === 'overview' && (
@@ -364,11 +366,11 @@ function AppContent() {
               <div className="flex flex-wrap gap-3 items-center justify-between">
                 <div>
                   <h2 className="text-2xl font-bold">SOC Dashboard</h2>
-                  <p className="text-slate-400">Real-time threat monitoring and behavioral analysis</p>
+                  <p className="text-slate-400">{PUBLIC_PREVIEW ? 'Behavioral risk and alert investigation' : 'Real-time threat monitoring and behavioral analysis'}</p>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-slate-400">
                   <Clock className="h-4 w-4" />
-                  Last updated: {new Date(overview.timestamp + 'Z').toLocaleTimeString()}
+                  {PUBLIC_PREVIEW ? 'Recorded ' + overview.timestamp.slice(0, 10) : 'Last updated: ' + new Date(overview.timestamp + 'Z').toLocaleTimeString()}
                 </div>
               </div>
 

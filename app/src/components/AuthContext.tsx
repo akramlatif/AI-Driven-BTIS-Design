@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AuthContext } from '@/hooks/use-auth';
 import type { ReactNode } from 'react';
-import { type Account, authAPI, getToken, setToken, removeToken } from '@/lib/api';
+import { type Account, PUBLIC_PREVIEW, authAPI, getToken, setToken, removeToken } from '@/lib/api';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Account | null>(null);
@@ -16,6 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Check for existing token on mount
   useEffect(() => {
+    if (PUBLIC_PREVIEW) return;
     const token = getToken();
     if (token) {
       authAPI.verify()
@@ -58,6 +59,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
     }
   };
+
+  if (PUBLIC_PREVIEW) {
+    return <AuthContext.Provider value={{
+      user: {id: 0, username: 'Demo analyst', role: 'analyst', email: 'demo@example.invalid'},
+      isLoading: false, isAuthenticated: false, error: null,
+      login: async () => { throw new Error('Sign-in unavailable in preview'); },
+      logout: async () => window.location.reload(),
+    }}>{children}</AuthContext.Provider>;
+  }
 
   return (
     <AuthContext.Provider value={{

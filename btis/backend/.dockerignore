@@ -1,0 +1,17 @@
+**
+!app.py
+!wsgi.py
+!requirements.txt
+!models/
+!models/*.py
+!modules/
+!modules/*.py
+!routes/
+!routes/*.py
+!utils/
+!utils/*.py
+**/__pycache__/
+**/saved/
+**/*.joblib
+**/*.db
+**/.env*

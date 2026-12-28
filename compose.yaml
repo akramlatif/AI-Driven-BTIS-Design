@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: btis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      BTIS_DB_PASSWORD: ${BTIS_DB_PASSWORD:?Set BTIS_DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d btis -h 127.0.0.1"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  api:
+    build: ./btis/backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://btis_api:${BTIS_DB_PASSWORD:?Set BTIS_DB_PASSWORD}@db:5432/btis
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+      BTIS_ADMIN_PASSWORD: ${BTIS_ADMIN_PASSWORD:-}
+      BTIS_ORIGINS: ${BTIS_ORIGINS:?Set BTIS_ORIGINS}
+      ALERT_EMAIL_ENABLED: "false"
+    volumes:
+      - models:/data/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=5)"]
+      interval: 15s
+      timeout: 7s
+      retries: 10
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  database:
+  models:
+  certificates:

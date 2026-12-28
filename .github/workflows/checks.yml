@@ -17,6 +17,33 @@ jobs:
           cache-dependency-path: btis/backend/requirements.txt
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
+  postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable database and service settings
+        run: |
+          for key in POSTGRES_PASSWORD BTIS_DB_PASSWORD SECRET_KEY JWT_SECRET_KEY BTIS_ADMIN_PASSWORD; do
+            echo "$key=$(openssl rand -hex 32)" >> .env
+          done
+          echo "API_DOMAIN=localhost" >> .env
+          echo "BTIS_ORIGINS=https://localhost" >> .env
+      - name: Start the production API with an isolated PostgreSQL volume
+        run: docker compose up -d --build --wait --wait-timeout 180 api
+      - name: Verify persistent sessions and audit records across a restart
+        run: |
+          docker compose exec -T api python - before < deploy/check_restart.py
+          docker compose restart api
+          docker compose up -d --wait --wait-timeout 180 api
+          docker compose exec -T api python - after < deploy/check_restart.py
+      - name: Run integration tests against a separate PostgreSQL database
+        run: |
+          docker compose exec -T db createdb -U postgres -O btis_api btis_test
+          docker compose exec -T api mkdir /tmp/tests
+          docker compose exec -T api sh -c 'cat > /tmp/tests/test_btis.py' < btis/backend/tests/test_btis.py
+          docker compose exec -T api sh -c 'BTIS_TEST_DATABASE_URL="${DATABASE_URL%/*}/btis_test" python -m unittest discover -s /tmp/tests -v'
+      - if: failure()
+        run: docker compose logs --tail=50 api
   frontend:
     runs-on: ubuntu-latest
     defaults:

@@ -1,0 +1,12 @@
+btis/
+docs/
+deploy/
+.venv*/
+.env*
+*.pptx
+*.doc
+*.pdf
+*.dump
+*.db
+**/node_modules/
+**/dist/

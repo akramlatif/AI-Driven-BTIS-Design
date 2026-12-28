@@ -90,3 +90,5 @@ $RECYCLE.BIN/
 *.bak
 *.tmp
 *.temp
+*.dump
+.vercel/

@@ -6,6 +6,17 @@ BTIS is an academic security operations dashboard. It combines Isolation Forest 
 
 ![Dashboard with synthetic activity](docs/dashboard.png)
 
+## Investigate an alert
+
+[Open the Vercel demo](https://btis-akramlatif.vercel.app/) and select **Replay incident**. In **Alerts**, filter by severity, status, ID, title or username. Acknowledge an alert, then open **Analyst activity** to review the action. You can also flag an account in **Users at Risk**. Reset or replay the demo to clear local actions.
+
+- **Overview** shows seven UTC days of peak risk. Download a PDF summary including model statistics. A missing day is distinct from a zero risk score.
+- **ML Models** compares feature means for up to 2,000 scored events from the last 24 hours with the global training sample. It needs at least 30 events. The five largest changes appear in training standard deviations. A feature that was constant during training has no standardized scale. These descriptive shifts do not establish loss of accuracy.
+- **Enable notifications** opts into generic browser alerts while the dashboard is open. Socket updates and 30-second polling refresh the connected dashboard. Browser notifications occur when the number of new alerts increases between refreshes.
+- Alerts and at-risk accounts load in pages of ten. CSV export requests all matching alert pages on demand. The connected activity log stores successful alert, incident and flag actions in the same transaction as the change. Only analysts and administrators may view it.
+
+![Model drift in the synthetic replay](docs/model-drift.png)
+
 ## Project structure
 
 - `btis/backend/` contains the Flask API, SQLAlchemy models, alert management, scheduler and scikit-learn pipeline.
@@ -58,6 +69,10 @@ The repository-root Vercel configuration builds the active `app/` dashboard. If 
 To reproduce the static build from `app/` in PowerShell, set `$env:VITE_PUBLIC_PREVIEW='true'` and run `npm.cmd run build` without a `VITE_API_URL`. Publish only `app/dist/`. To regenerate the recording, run `..\..\.venv-btis\Scripts\python.exe export_preview.py` from `btis/backend/` and review the generated JSON before publishing. The exporter uses an in-memory database, synthetic users, temporary models and disabled mail.
 
 For live monitoring, configure a persistent Flask service with Socket.IO, stored models and one scheduler as described in the [backend guide](btis/README.md). Set the dashboard's `VITE_API_URL` to its HTTPS API base including `/api` and allow the exact dashboard origin on the service. The API URL takes priority over preview mode. Local development retains the normal sign-in flow.
+
+## Persistent deployment
+
+See the [Compose deployment guide](deploy/README.md) for the optional PostgreSQL, Flask, Socket.IO and HTTPS stack. It is separate from the public replay.
 
 ## GitHub Pages
 

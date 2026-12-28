@@ -9,13 +9,48 @@
       },
       "critical_alerts": [],
       "demo": true,
+      "drift": {
+        "features": [],
+        "samples": 0,
+        "state": "insufficient"
+      },
+      "history": [
+        {
+          "day": "2026-12-22",
+          "peak": null
+        },
+        {
+          "day": "2026-12-23",
+          "peak": null
+        },
+        {
+          "day": "2026-12-24",
+          "peak": null
+        },
+        {
+          "day": "2026-12-25",
+          "peak": null
+        },
+        {
+          "day": "2026-12-26",
+          "peak": null
+        },
+        {
+          "day": "2026-12-27",
+          "peak": null
+        },
+        {
+          "day": "2026-12-28",
+          "peak": 0.0
+        }
+      ],
       "period_hours": 24,
       "recent_activity": [
         {
           "id": 481,
           "username": "admin",
           "action_type": "login",
-          "timestamp": "2026-12-28T17:22:40.741205",
+          "timestamp": "2026-12-28T17:43:39.283134",
           "processed": false,
           "is_anomalous": false
         }
@@ -32,7 +67,7 @@
         "total_users": 5
       },
       "success": true,
-      "timestamp": "2026-12-28T17:22:40.828161",
+      "timestamp": "2026-12-28T17:43:39.353120",
       "users": {
         "active_now": 1,
         "flagged": 0,
@@ -72,7 +107,7 @@
     "n_estimators": 100,
     "samples": 480,
     "trained": true,
-    "trained_at": "2026-12-28T17:22:34.892217+00:00",
+    "trained_at": "2026-12-28T17:43:34.410630+00:00",
     "user_models": 5
   },
   "simulation": {
@@ -102,13 +137,79 @@
         }
       ],
       "demo": true,
+      "drift": {
+        "features": [
+          {
+            "baseline": 0.0,
+            "current": 0.019,
+            "name": "data_export_count",
+            "shift": null
+          },
+          {
+            "baseline": 0.0,
+            "current": 0.019,
+            "name": "privilege_escalation_count",
+            "shift": null
+          },
+          {
+            "baseline": 0.0,
+            "current": 1.0,
+            "name": "after_hours_activity",
+            "shift": null
+          },
+          {
+            "baseline": 12.321,
+            "current": 2.0,
+            "name": "login_hour",
+            "shift": -4.48
+          },
+          {
+            "baseline": 0.087,
+            "current": 0.981,
+            "name": "sensitive_access_count",
+            "shift": 3.16
+          }
+        ],
+        "samples": 53,
+        "state": "ready"
+      },
+      "history": [
+        {
+          "day": "2026-12-22",
+          "peak": null
+        },
+        {
+          "day": "2026-12-23",
+          "peak": null
+        },
+        {
+          "day": "2026-12-24",
+          "peak": null
+        },
+        {
+          "day": "2026-12-25",
+          "peak": null
+        },
+        {
+          "day": "2026-12-26",
+          "peak": null
+        },
+        {
+          "day": "2026-12-27",
+          "peak": null
+        },
+        {
+          "day": "2026-12-28",
+          "peak": 69.0
+        }
+      ],
       "period_hours": 24,
       "recent_activity": [
         {
           "id": 481,
           "username": "admin",
           "action_type": "login",
-          "timestamp": "2026-12-28T17:22:40.741205",
+          "timestamp": "2026-12-28T17:43:39.283134",
           "processed": false,
           "is_anomalous": false
         },
@@ -116,7 +217,7 @@
           "id": 534,
           "username": "malicious.user",
           "action_type": "privilege_escalation",
-          "timestamp": "2026-12-28T02:04:20.895382",
+          "timestamp": "2026-12-28T02:04:20.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -124,7 +225,7 @@
           "id": 533,
           "username": "malicious.user",
           "action_type": "data_export",
-          "timestamp": "2026-12-28T02:04:15.895382",
+          "timestamp": "2026-12-28T02:04:15.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -132,7 +233,7 @@
           "id": 532,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:04:10.895382",
+          "timestamp": "2026-12-28T02:04:10.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -140,7 +241,7 @@
           "id": 531,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:04:05.895382",
+          "timestamp": "2026-12-28T02:04:05.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -148,7 +249,7 @@
           "id": 530,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:04:00.895382",
+          "timestamp": "2026-12-28T02:04:00.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -156,7 +257,7 @@
           "id": 529,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:55.895382",
+          "timestamp": "2026-12-28T02:03:55.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -164,7 +265,7 @@
           "id": 528,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:50.895382",
+          "timestamp": "2026-12-28T02:03:50.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -172,7 +273,7 @@
           "id": 527,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:45.895382",
+          "timestamp": "2026-12-28T02:03:45.428295",
           "processed": true,
           "is_anomalous": true
         },
@@ -180,7 +281,7 @@
           "id": 526,
           "username": "malicious.user",
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:40.895382",
+          "timestamp": "2026-12-28T02:03:40.428295",
           "processed": true,
           "is_anomalous": true
         }
@@ -197,7 +298,7 @@
         "total_users": 5
       },
       "success": true,
-      "timestamp": "2026-12-28T17:22:41.162392",
+      "timestamp": "2026-12-28T17:43:39.581362",
       "users": {
         "active_now": 1,
         "flagged": 0,
@@ -207,12 +308,12 @@
     },
     "alerts": [
       {
-        "alert_id": "ALT-20261228-81cafc87d639",
+        "alert_id": "ALT-20261228-3609251223a7",
         "username": "malicious.user",
         "title": "High Risk User Detected: malicious.user",
         "description": "User risk score elevated to 69.0. Top factors: behavior_anomaly, access_anomaly, volume_anomaly, time_anomaly, sensitive_file_access",
         "severity": "high",
-        "detected_at": "2026-12-28T17:22:41.074627",
+        "detected_at": "2026-12-28T17:43:39.515858",
         "status": "new",
         "risk_score": 69.0
       }
@@ -230,7 +331,7 @@
         "risk_score": {
           "overall_score": 69.0,
           "risk_level": "high",
-          "calculated_at": "2026-12-28T17:22:41.027576"
+          "calculated_at": "2026-12-28T17:43:39.488652"
         }
       }
     ],
@@ -238,43 +339,43 @@
       "6": [
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:35.895382"
+          "timestamp": "2026-12-28T02:03:35.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:40.895382"
+          "timestamp": "2026-12-28T02:03:40.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:45.895382"
+          "timestamp": "2026-12-28T02:03:45.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:50.895382"
+          "timestamp": "2026-12-28T02:03:50.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:03:55.895382"
+          "timestamp": "2026-12-28T02:03:55.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:04:00.895382"
+          "timestamp": "2026-12-28T02:04:00.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:04:05.895382"
+          "timestamp": "2026-12-28T02:04:05.428295"
         },
         {
           "action_type": "file_download",
-          "timestamp": "2026-12-28T02:04:10.895382"
+          "timestamp": "2026-12-28T02:04:10.428295"
         },
         {
           "action_type": "data_export",
-          "timestamp": "2026-12-28T02:04:15.895382"
+          "timestamp": "2026-12-28T02:04:15.428295"
         },
         {
           "action_type": "privilege_escalation",
-          "timestamp": "2026-12-28T02:04:20.895382"
+          "timestamp": "2026-12-28T02:04:20.428295"
         }
       ]
     }

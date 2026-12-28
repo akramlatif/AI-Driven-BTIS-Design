@@ -4,7 +4,10 @@
 export const PUBLIC_PREVIEW = import.meta.env?.VITE_PUBLIC_PREVIEW === 'true' && !import.meta.env?.VITE_API_URL;
 export const API_BASE_URL = (import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5000/api').replace(/\/$/, '');
 export interface Account { id: number; username: string; email: string; role: string }
+export interface Action { id: number; timestamp: string; actor: string; action: string; target: string }
 export interface Overview {
+  history: { day: string; peak: number | null }[]
+  drift: { state: string; samples: number; features: { name: string; shift: number | null; baseline: number; current: number }[] }
   demo: boolean
   timestamp: string
   users: { total: number; active_now: number; flagged: number }
@@ -87,14 +90,25 @@ export const authAPI = {
 
 export const dashboardAPI = {
   getOverview: () => apiFetch<Overview>('/dashboard/overview'),
-  getUsersAtRisk: () => apiFetch<{ users: RiskRow[] }>('/dashboard/users-at-risk?limit=100'),
+  getUsersAtRisk: (page = 1) => apiFetch<{ users: RiskRow[]; pagination: Pagination }>(
+    '/dashboard/users-at-risk?limit=10&page=' + page),
+  audit: () => apiFetch<{ actions: Action[] }>('/dashboard/audit'),
   simulate: () => apiFetch<{ new_risk_score: number; anomalies: number; logs_created: number }>(
     '/simulation/insider-threat', { method: 'POST' }),
 };
 
+interface Pagination { pages: number; total: number }
+interface Filters { search?: string; severity?: string; status?: string }
 export const alertsAPI = {
-  getAll: (page = 1) => apiFetch<{ alerts: AlertRow[]; pagination: { pages: number; total: number } }>(
-    '/alerts/?per_page=20&page=' + page),
+  getAll(page = 1, filters: Filters = {}, size = 10) {
+    const query = new URLSearchParams({per_page: String(size), page: String(page)})
+    for (const key of ['search', 'severity', 'status'] as const) {
+      const value = filters[key]?.trim()
+      if (value && (key === 'search' || value !== 'all')) query.set(key, value)
+    }
+    return apiFetch<{ alerts: AlertRow[]; pagination: Pagination; counts: Record<string, number>; new_count: number }>(
+      '/alerts/?' + query)
+  },
   acknowledge: (id: string) => apiFetch('/alerts/' + id + '/acknowledge', { method: 'POST' }),
   resolve: (id: string) => apiFetch('/alerts/' + id + '/resolve', { method: 'POST', body: '{}' }),
 };
@@ -115,20 +129,31 @@ export const behaviorAPI = {
   getTimeline: (id: number) => apiFetch<{ timeline: TimelineEntry[] }>('/behavior/timeline/' + id),
 };
 
-export async function loadDashboard() {
-  const [overview, first, risk, model] = await Promise.all([
-    dashboardAPI.getOverview(), alertsAPI.getAll(), dashboardAPI.getUsersAtRisk(), mlAPI.getStatus(),
-  ]);
-  const rows = first.alerts;
-  // Keep filtering and CSV export consistent across server pages.
-  for (let page = 2; page <= first.pagination.pages; page++) {
-    rows.push(...(await alertsAPI.getAll(page)).alerts);
-  }
+function displayAlert(row: AlertRow) {
   return {
-    overview, model: model.status,
-    alerts: rows.map(row => ({
-      ...row, id: row.alert_id, user: row.username, timestamp: row.detected_at ? row.detected_at.slice(0, 19).replace('T', ' ') + ' UTC' : '',
-    })),
+    ...row, id: row.alert_id, user: row.username,
+    timestamp: row.detected_at ? row.detected_at.slice(0, 19).replace('T', ' ') + ' UTC' : '',
+  }
+}
+
+export async function exportRows(filters: Filters) {
+  const first = await alertsAPI.getAll(1, filters, 100)
+  const rows = [...first.alerts]
+  for (let page = 2; page <= first.pagination.pages; page++) {
+    rows.push(...(await alertsAPI.getAll(page, filters, 100)).alerts)
+  }
+  return rows.map(displayAlert)
+}
+
+export async function loadDashboard(page = 1, filters: Filters = {}, userPage = 1, audit = false) {
+  const [overview, result, risk, model, log] = await Promise.all([
+    dashboardAPI.getOverview(), alertsAPI.getAll(page, filters), dashboardAPI.getUsersAtRisk(userPage),
+    mlAPI.getStatus(), audit ? dashboardAPI.audit() : Promise.resolve({actions: []}),
+  ])
+  return {
+    overview, model: model.status, actions: log.actions,
+    alerts: result.alerts.map(displayAlert), counts: result.counts, newCount: result.new_count,
+    alertPages: result.pagination.pages, userPages: risk.pagination?.pages ?? 1,
     users: risk.users.map(({user, risk_score}) => ({
       ...user, risk_score: risk_score.overall_score, risk_level: risk_score.risk_level,
       last_activity: user.last_login ? user.last_login.slice(0, 16).replace('T', ' ') + ' UTC' : 'No login recorded',

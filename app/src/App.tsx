@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { io } from 'socket.io-client'
-import { PUBLIC_PREVIEW, API_BASE_URL, getToken, loadDashboard } from '@/lib/api'
+import { RiskHistory, Drift, Audit } from '@/components/Insights'
+import { exportRows, PUBLIC_PREVIEW, API_BASE_URL, getToken, loadDashboard } from '@/lib/api'
 import {
   Shield, AlertTriangle, Users, Activity,
   Clock,
@@ -87,6 +88,9 @@ function AppContent() {
   const [connected, setConnected] = useState(false)
   const [revision, setRevision] = useState(0)
   const [page, setPage] = useState(1)
+  const [userPage, setUserPage] = useState(1)
+  const lastCount = useRef<number | null>(null)
+  const [notifications, setNotifications] = useState(false)
   const [search, setSearch] = useState('')
   const [simulating, setSimulating] = useState(false)
   const refresh = () => setRevision(value => value + 1)
@@ -105,8 +109,22 @@ function AppContent() {
     let timer: number
     async function read() {
       try {
-        const result = await loadDashboard()
+        const result = await loadDashboard(
+          activeTab === 'alerts' ? page : 1,
+          activeTab === 'alerts' ? {search, status: statusFilter, severity: severityFilter} : {},
+          activeTab === 'users' ? userPage : 1,
+          activeTab === 'audit' && user?.role !== 'operator'
+        )
         if (!cancelled) {
+          if (activeTab === 'alerts' && page > Math.max(1, result.alertPages)) setPage(Math.max(1, result.alertPages))
+          if (activeTab === 'users' && userPage > Math.max(1, result.userPages)) setUserPage(Math.max(1, result.userPages))
+          const before = lastCount.current
+          lastCount.current = result.newCount
+          if (before !== null && result.newCount > before && notifications) {
+            try {
+              new Notification(PUBLIC_PREVIEW ? 'BTIS demo' : 'BTIS', {body: 'New alerts are ready for review.'})
+            } catch { setNotifications(false) }
+          }
           setSnapshot(result)
           setError('')
         }
@@ -116,9 +134,9 @@ function AppContent() {
         if (!cancelled && !PUBLIC_PREVIEW) timer = window.setTimeout(read, 30000)
       }
     }
-    void read()
+    timer = window.setTimeout(read, activeTab === 'alerts' && search ? 220 : 0)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [revision])
+  }, [revision, activeTab, page, search, severityFilter, statusFilter, userPage, user?.role, notifications])
 
   if (!snapshot) return (
     <main className="grid min-h-screen place-content-center gap-4 bg-slate-950 text-white">
@@ -134,33 +152,23 @@ function AppContent() {
     critical_alerts: overview.alerts.by_severity.critical || 0,
     avg_risk_score: overview.risk.avg_score,
   }
-  const canEdit = user?.role !== 'operator'
+  const canEdit = user?.role === 'admin' || user?.role === 'analyst'
   const chartData = ['low', 'medium', 'high', 'critical'].map(name => ({
     name, current: overview.risk.by_level[name] || 0,
   }))
-  const newCount = alerts.filter(a => a.status === 'new').length
+  const {newCount, counts: alertCounts, alertPages: pages, userPages} = snapshot
   const evaluation = model.evaluation
   const selectedAlertTab = severityFilter
-  // The dropdown and tabs share the same severity filter.
-  const filteredAlerts = alerts.filter(alert => {
-    if (![alert.id, alert.title, alert.user].join(' ').toLowerCase().includes(search.toLowerCase())) return false
-    // Dropdown severity filter
-    if (severityFilter !== 'all' && alert.severity !== severityFilter) return false
-    // Status filter
-    if (statusFilter !== 'all' && alert.status !== statusFilter) return false
-    return true
-  })
+  const currentPage = page
+  const total = Object.values(alertCounts).reduce((sum, n) => sum + n, 0)
 
-  const pages = Math.max(1, Math.ceil(filteredAlerts.length / 10))
-  const currentPage = Math.min(page, pages)
-
-  // Dynamic alert counts by severity
-  const alertCounts = {
-    all: alerts.length,
-    critical: alerts.filter(a => a.severity === 'critical').length,
-    high: alerts.filter(a => a.severity === 'high').length,
-    medium: alerts.filter(a => a.severity === 'medium').length,
-    low: alerts.filter(a => a.severity === 'low').length
+  async function toggleNotifications() {
+    if (notifications) return setNotifications(false)
+    if (!('Notification' in window) || await Notification.requestPermission() !== 'granted') {
+      setNotice('Notifications unavailable. Check browser permissions.')
+      return
+    }
+    setNotifications(true)
   }
 
   const getSeverityColor = (severity: string) => {
@@ -210,8 +218,11 @@ function AppContent() {
   }
 
   // Handle export to CSV
-  const handleExport = () => {
-    exportToCSV(filteredAlerts.map(a => ({
+  const handleExport = async () => {
+    try {
+      const rows = await exportRows({search, status: statusFilter, severity: severityFilter})
+      if (!rows.length) return setNotice('No alerts match these filters.')
+      exportToCSV(rows.map(a => ({
       'Alert ID': a.id,
       'Severity': a.severity,
       'Title': a.title,
@@ -219,7 +230,8 @@ function AppContent() {
       'Risk Score': a.risk_score,
       'Status': a.status,
       'Timestamp': a.timestamp
-    })), 'btis-alerts-export.csv')
+      })), 'btis-alerts-export.csv')
+    } catch { setNotice('Could not export the matching alerts.') }
   }
 
   const handleRetrainModels = async () => {
@@ -344,6 +356,10 @@ function AppContent() {
               <BarChart3 className="h-4 w-4" />
               ML Models
             </Button>
+            {canEdit && <Button variant={activeTab === 'audit' ? 'default' : 'ghost'}
+              className="w-full justify-start gap-3" onClick={() => setActiveTab('audit')}>
+              <Clock className="h-4 w-4" /> Analyst activity
+            </Button>}
           </nav>
 
           <div className="p-4 border-t border-slate-800">
@@ -351,6 +367,9 @@ function AppContent() {
               <p className="text-xs font-medium text-slate-400 uppercase">System Status</p>
               <p className="text-sm">Model {model.trained ? 'trained' : 'untrained'}</p>
               <p className="text-sm capitalize">{user?.role} access</p>
+              <Button variant="outline" size="sm" onClick={toggleNotifications} aria-pressed={notifications}>
+                <Bell className="h-4 w-4" /> {notifications ? 'Alerts enabled' : 'Enable notifications'}
+              </Button>
             </div>
           </div>
         </aside>
@@ -360,6 +379,7 @@ function AppContent() {
           {overview.demo && <p className="mb-4 text-amber-300">{PUBLIC_PREVIEW ? 'Synthetic demo · Replay the recorded incident to investigate an alert. Changes stay in this tab until reset or reload.' : 'Demo mode · Synthetic events and evaluation data'}</p>}
           {error && <p role="alert" className="text-red-400 mb-4">Showing stale data. {error} <Button onClick={refresh}>Retry</Button></p>}
           {notice && <p role="status" className="mb-4 text-cyan-300">{notice}</p>}
+          {activeTab === 'audit' && canEdit && <Audit actions={snapshot.actions} />}
           {activeTab === 'overview' && (
             <div className="space-y-6">
               {/* Page Title */}
@@ -369,6 +389,12 @@ function AppContent() {
                   <p className="text-slate-400">{PUBLIC_PREVIEW ? 'Behavioral risk and alert investigation' : 'Real-time threat monitoring and behavioral analysis'}</p>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-slate-400">
+                  <Button variant="outline" size="sm" onClick={async () => {
+                    try {
+                      const {downloadReport} = await import('@/lib/report')
+                      await downloadReport(overview, model)
+                    } catch { setNotice('PDF generation failed. Try again.') }
+                  }}><Download className="h-4 w-4" /> PDF report</Button>
                   <Clock className="h-4 w-4" />
                   {PUBLIC_PREVIEW ? 'Recorded ' + overview.timestamp.slice(0, 10) : 'Last updated: ' + new Date(overview.timestamp + 'Z').toLocaleTimeString()}
                 </div>
@@ -518,6 +544,7 @@ function AppContent() {
                 </Card>
               </div>
 
+              <RiskHistory history={overview.history} />
               {/* Users at Risk */}
               <Card className="bg-slate-900 border-slate-800">
                 <CardHeader>
@@ -601,11 +628,11 @@ function AppContent() {
                 placeholder="Search by user, ID or alert" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} />
               <Tabs value={selectedAlertTab} onValueChange={value => { setSeverityFilter(value); setPage(1) }} className="w-full">
                 <TabsList className="bg-slate-900 border border-slate-800 flex-wrap h-auto">
-                  <TabsTrigger value="all">All ({alerts.length})</TabsTrigger>
-                  <TabsTrigger value="critical">Critical ({alertCounts.critical})</TabsTrigger>
-                  <TabsTrigger value="high">High ({alertCounts.high})</TabsTrigger>
-                  <TabsTrigger value="medium">Medium ({alertCounts.medium})</TabsTrigger>
-                  <TabsTrigger value="low">Low ({alertCounts.low})</TabsTrigger>
+                  <TabsTrigger value="all">All ({total})</TabsTrigger>
+                  <TabsTrigger value="critical">Critical ({alertCounts.critical ?? 0})</TabsTrigger>
+                  <TabsTrigger value="high">High ({alertCounts.high ?? 0})</TabsTrigger>
+                  <TabsTrigger value="medium">Medium ({alertCounts.medium ?? 0})</TabsTrigger>
+                  <TabsTrigger value="low">Low ({alertCounts.low ?? 0})</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value={selectedAlertTab} className="mt-4">
@@ -625,8 +652,8 @@ function AppContent() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {!filteredAlerts.length && <TableRow><TableCell colSpan={8}>No matching alerts.</TableCell></TableRow>}
-                          {filteredAlerts.slice((currentPage - 1) * 10, currentPage * 10).map((alert) => (
+                          {!alerts.length && <TableRow><TableCell colSpan={8}>No matching alerts.</TableCell></TableRow>}
+                          {alerts.map((alert) => (
                             <TableRow key={alert.id} className="border-slate-800">
                               <TableCell className="font-mono text-xs">{alert.id}</TableCell>
                               <TableCell>
@@ -757,6 +784,11 @@ function AppContent() {
                   </Card>
                 ))}
               </div>
+              {userPages > 1 && <div className="flex items-center gap-3">
+                <Button disabled={userPage <= 1} onClick={() => setUserPage(userPage - 1)}>Previous</Button>
+                {userPage} / {userPages}
+                <Button disabled={userPage >= userPages} onClick={() => setUserPage(userPage + 1)}>Next</Button>
+              </div>}
             </div>
           )}
 
@@ -824,6 +856,7 @@ function AppContent() {
                   ) : <p>No labeled evaluation available.</p>}
                 </CardContent>
               </Card>
+              <Drift drift={overview.drift} />
             </div>
           )}
         </main>

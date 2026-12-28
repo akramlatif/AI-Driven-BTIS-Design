@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadDashboard, usersAPI, alertsAPI, mlAPI, authAPI, dashboardAPI } from '../src/lib/api.ts'
+import { exportRows, loadDashboard, usersAPI, alertsAPI, mlAPI, authAPI, dashboardAPI } from '../src/lib/api.ts'
 
 globalThis.localStorage = { getItem: () => 'test-session' }
 const ok = data => ({ ok: true, json: async () => data })
@@ -22,7 +22,7 @@ test('dashboard preserves empty results and maps nested counters', async () => {
   assert.deepEqual(data.alerts, [])
 })
 
-test('risk rows and subsequent alert pages come from API', async () => {
+test('refresh fetches one page and only explicit export requests all matches', async () => {
   globalThis.fetch = async url => {
     const {pathname, searchParams} = new URL(url)
     if (pathname.endsWith('users-at-risk')) return ok({users: [{
@@ -35,7 +35,9 @@ test('risk rows and subsequent alert pages come from API', async () => {
   }
   const data = await loadDashboard()
   assert.equal(data.users[0].risk_score, 60)
-  assert.deepEqual(data.alerts.map(a => a.id), ['a1', 'a2'])
+  assert.deepEqual(data.alerts.map(a => a.id), ['a1'])
+  assert.deepEqual((await loadDashboard(2)).alerts.map(a => a.id), ['a2'])
+  assert.deepEqual((await exportRows({})).map(a => a.id), ['a1', 'a2'])
 })
 
 test('errors propagate instead of showing sample data', async () => {
